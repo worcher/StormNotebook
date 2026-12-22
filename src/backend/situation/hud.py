@@ -4,8 +4,33 @@ import threading
 import time
 from contextlib import closing
 import reader
+import i18n
 
 DEFAULT = dict(enabled=False, width=352, opacity=90, x=24, y=120)
+
+
+def live_frame(status, now):
+    if status.get('state') == 'live' and status.get('frame'):
+        age = now - status['updated']
+        if 0 <= age < 60:
+            return status['frame'], int(age)
+    return None, 0
+
+
+def screens(user):
+    from ctypes import wintypes
+    rectangles = []
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC,
+                                 ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+    @callback
+    def collect(monitor, dc, rect, data):
+        r = rect.contents
+        rectangles.append((r.left, r.top, r.right, r.bottom))
+        return True
+
+    user.EnumDisplayMonitors(None, None, collect, 0)
+    return rectangles
 
 
 class Hud:
@@ -14,16 +39,23 @@ class Hud:
         self.lock = threading.RLock()
         self.cfg = DEFAULT.copy()
         self.until = 0
-        with closing(reader.db()) as db:
-            row = db.execute("SELECT value FROM settings WHERE id='score_hud'").fetchone()
-        if row:
-            try:
-                self.cfg.update(self.validate(json.loads(row[0])))
-            except (TypeError, ValueError):
-                pass
-        monitor.set_local(self.cfg['enabled'], 'hud')
+        self.reload()
 
-    def validate(self, data):
+    def reload(self):
+        with self.lock, closing(reader.db()) as db:
+            row = db.execute("SELECT value FROM settings WHERE id='score_hud'").fetchone()
+            cfg = DEFAULT.copy()
+            if row:
+                try:
+                    cfg.update(self.validate(json.loads(row[0])))
+                except (TypeError, ValueError):
+                    pass
+            self.cfg = cfg
+            self.draft_until = 0
+            self.monitor.set_local(cfg['enabled'], 'hud')
+
+    @staticmethod
+    def validate(data):
         if not isinstance(data, dict) or data.keys() - DEFAULT.keys():
             raise ValueError
         for key, val in data.items():
@@ -72,8 +104,12 @@ class Hud:
         left, top, width, height = self.desktop
         w = cfg['width']
         h = round(w*240/352)
-        return (max(left, min(cfg['x'], left+width-w)),
-                max(top, min(cfg['y'], top+height-h)))
+        x, y = cfg['x'], cfg['y']
+        monitors = getattr(self, 'monitors', None) or [(left, top, left+width, top+height)]
+        # Choose the smallest displacement that fits the window on a real screen.
+        candidates = [(max(l, min(x, r-w)), max(t, min(y, b-h)))
+                      for l, t, r, b in monitors]
+        return min(candidates, key=lambda p: (p[0]-x)**2 + (p[1]-y)**2)
 
     def run(self):
         import tkinter as tk
@@ -141,16 +177,27 @@ class Hud:
         canvas.bind('<ButtonRelease-1>', release)
         canvas.bind('<Button-3>', lambda e: self.command(dict(edit=False)))
 
-        def refresh():
-            nonlocal last
+        next_check = 0
+        lang = 'zh-CN'
 
-            self.desktop = tuple(user.GetSystemMetrics(i) for i in range(76, 80))
+        def refresh():
+            nonlocal last, next_check, lang
+            now = time.monotonic()
+            if now >= next_check:
+                next_check = now + 1
+                lang = i18n.language()
+                with self.lock:
+                    self.desktop = tuple(user.GetSystemMetrics(i) for i in range(76, 80))
+                    self.monitors = screens(user)
             cfg = self.command()
             edit = cfg['edit']
             root.after(16 if edit or time.monotonic() < getattr(self, 'draft_until', 0) else 80, refresh)
             status = self.monitor.local_snapshot()[0]
-            frame = status.get('frame') if cfg['enabled'] and status['state']=='live' else None
-            age = max(0, int(time.time()-status.get('updated', 0))) if frame else 0
+            frame, age = live_frame(status, time.time()) if cfg['enabled'] else (None, 0)
+            right = bool(status.get('blueRight'))
+            expired = bool(cfg['enabled'] and status.get('state') == 'live'
+                           and status.get('frame') and not frame)
+            view = (frame, age, right, lang, expired)
             if not edit and not frame:
                 cancel()
                 if last:
@@ -158,9 +205,11 @@ class Hud:
                     last = None
                 return
             if drag and edit:
-                return
-            cancel()
-            if last == (cfg, frame, age):
+                if not expired or (last and last[1:] == view):
+                    return
+            else:
+                cancel()
+            if last == (cfg, *view):
                 return
             prev = last[0] if last else {}
             if prev.get('opacity') != cfg['opacity']:
@@ -178,40 +227,54 @@ class Hud:
                 root.update_idletasks()
             if any(prev.get(k) != cfg[k] for k in ('width','x','y')):
                 move(cfg['x'], cfg['y'], width)
-            if (not last or prev['width'] != width or prev['edit'] != edit
-                    or last[1:] != (frame, age)):
+            if expired:
+                canvas.delete('all')
+                canvas.create_text(width/2, width*120/352, width=width*.85, justify='center',
+                                   fill='#e7eef9', font=('Microsoft YaHei UI', -round(width/24)),
+                                   text=i18n.translate('数据已过期，等待游戏继续写入', lang))
+            elif (not last or prev['width'] != width or prev['edit'] != edit
+                    or last[1:] != view):
                 draw(canvas, width/352, frame or [24,2,13,-4,33,72,47,35,0,0],
-                     ('调整中' if frame else '示例') if edit else f'{age} 秒前')
-            last = cfg, frame, age
+                     i18n.translate('调整中' if frame else '示例', lang) if edit
+                     else f"{age} {i18n.translate('秒前', lang)}", right, lang)
+            last = cfg, *view
 
         refresh()
         root.mainloop()
 
 
-def draw(c, s, v, note):
+def draw(c, s, v, note, blue_right=False, lang='zh-CN'):
+    def tr(key):
+        return i18n.translate(key, lang)
+
+    # Values are always in blue/red order. Mirror geometry only.
+    def screen_x(x):
+        return (352-x if blue_right else x)*s
+
     c.delete('all')
     blue, red, white, rail = '#55c7ff', '#ff727b', '#e7eef9', '#2b3546'
 
     def label(x,y,value,size,color=white):
-        c.create_text(x*s,y*s,text=value,fill=color,font=('Microsoft YaHei UI',-round(size*s),'bold'))
+        c.create_text(screen_x(x),y*s,text=value,fill=color,font=('Microsoft YaHei UI',-round(size*s),'bold'))
 
     def bar(x,y,w,color,h=5):
         if w:
-            c.create_rectangle(x*s,(y-h/2)*s,(x+w)*s,(y+h/2)*s,fill=color,outline='')
+            c.create_rectangle(screen_x(x),(y-h/2)*s,screen_x(x+w),(y+h/2)*s,fill=color,outline='')
 
     bar(0,32,352,'#111d2c',64)
-    label(176,14,'◉  综合局势',14)
-    label(26,30,'蓝方',16,blue)
-    label(324,30,'红方',16,red)
+    label(176,14,'◉  '+tr('综合局势'),14)
+    label(26,30,tr('蓝方'),15,blue)
+    label(324,30,tr('红方'),15,red)
     label(322,7,note,8,'#ffd478')
     n = v[0]
-    label(176,37,('« ' if n>0 else '')+str(abs(n))+(' »' if n<0 else ''),27,blue if n>0 else red if n else white)
+    direction = -n if blue_right else n
+    label(176,37,('« ' if direction>0 else '')+str(abs(n))+(' »' if direction<0 else ''),27,blue if n>0 else red if n else white)
     bar(12,58,328,rail,6)
     bar(176,58,-1.64*n,blue if n>0 else red,6)
     bar(175,58,2,white,10)
     for i,title in enumerate(['等级','建筑','兵线','资源','机制']):
         y = 77+i*20
-        label(176,y,title,13)
+        label(176,y,tr(title),11 if lang=='en' else 13)
         bar(42,y,109,rail)
         bar(201,y,109,rail)
         n = v[i+1]
@@ -221,8 +284,8 @@ def draw(c, s, v, note):
             bar(151 if n>0 else 201,y,-1.09*n,color)
     for y in (169,202):
         bar(12,y,328,rail,1)
-    label(176,185,'临场发挥',14)
-    label(176,222,'终局威胁度',14)
+    label(176,185,tr('临场发挥'),11 if lang=='en' else 14)
+    label(176,222,tr('终局威胁度'),12 if lang=='en' else 14)
     for i,color in enumerate((blue,red)):
         x,sign = (26,1) if not i else (326,-1)
         for j,y,length in [(6,185,62),(8,225,78)]:

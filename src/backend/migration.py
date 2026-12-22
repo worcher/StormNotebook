@@ -13,6 +13,7 @@ import tempfile
 import live
 import reader
 from situation.service import validate_recap, validate_style
+from situation.hud import Hud
 from situation.brief import from_saved as import_brief
 
 
@@ -92,7 +93,7 @@ def combine_tags(current, other):
 
 def preferences(old, current):
     result = {}
-    for key in ('live', 'post_popup', 'situation_live', 'situation_recap', 'situation_style', 'replay_folder', 'brief'):
+    for key in ('live', 'post_popup', 'situation_live', 'situation_recap', 'situation_style', 'replay_folder', 'brief', 'score_hud'):
         if key in current or key not in old:
             continue
         value = old[key]
@@ -108,6 +109,8 @@ def preferences(old, current):
                 value = reader.dump(validate_recap(json.loads(value)))
             elif key == 'situation_style':
                 value = validate_style(value)
+            elif key == 'score_hud':
+                value = reader.dump(Hud.validate(json.loads(value)))
             elif key == 'brief':
                 value = reader.dump(import_brief(json.loads(value)))
             elif key == 'replay_folder':

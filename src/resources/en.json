@@ -949,5 +949,20 @@
   "局势直播小窗": "Live scoreboard",
   "拖动定位到任一时点": "Drag to seek",
   "终局威胁": "Core threat",
-  "条。单次收益按事件发生时的局面计算，终局截断的部分不计入发挥。": "events. Values reflect conditions at each event. The final partial window is excluded from performance."
+  "条。单次收益按事件发生时的局面计算，终局截断的部分不计入发挥。": "events. Values reflect conditions at each event. The final partial window is excluded from performance.",
+  "综合局势 · 游戏浮窗": "Advantage · Game overlay",
+  "对局中自动显示": "Show automatically during matches",
+  "宽度": "Width",
+  "不透明度": "Opacity",
+  "预览并拖动": "Preview and drag",
+  "重置位置和外观": "Reset position and appearance",
+  "桌面位置预览": "Desktop position preview",
+  "拖动桌面浮窗，松手自动保存位置。右键或等待 2 分钟锁定。锁定后鼠标穿透。建议使用无边框窗口模式。": "Drag the overlay and release to save its position. Right-click or wait two minutes to lock it. Clicks pass through when locked. Borderless windowed mode is recommended.",
+  "完成调整": "Finish editing",
+  "可拖动 · 无实时数据时显示示例": "Drag to move · Sample shown when live data is unavailable",
+  "已锁定 · 收到本局数据后显示": "Locked · Waiting for live match data",
+  "浮窗设置读写失败，请刷新重试": "Could not load or save overlay settings. Refresh and try again.",
+  "调整中": "Editing",
+  "示例": "Sample",
+  "综合局势浮窗": "Advantage overlay"
 }

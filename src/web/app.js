@@ -542,18 +542,18 @@ function mountBrief(){
 }
 function mountHud(target){
  target.parentElement.insertAdjacentHTML('afterend',`<article class="pad">
- <div class="row"><h2>综合局势 · 游戏浮窗</h2><label><input id="hudOn" type="checkbox" disabled> 对局中自动显示</label></div>
+ <div class="row"><h2>${tr("综合局势 · 游戏浮窗")}</h2><label><input id="hudOn" type="checkbox" disabled> ${tr("对局中自动显示")}</label></div>
  <div class="tools">
- <label>宽度 <output style="display:inline-block;width:64px;font-variant-numeric:tabular-nums" id="hudW"></output><input type="range" id="hudWidth" style="width:min(260px,58vw);height:28px;padding:0;cursor:pointer;accent-color:#5849ce;touch-action:pan-y" min="220" max="704" disabled></label>
- <label>不透明度 <output style="display:inline-block;width:64px;font-variant-numeric:tabular-nums" id="hudA"></output><input type="range" id="hudAlpha" style="width:min(260px,58vw);height:28px;padding:0;cursor:pointer;accent-color:#5849ce;touch-action:pan-y" min="10" max="100" disabled></label>
- <button class="primary" id="hudEdit" disabled>预览并拖动</button>
- <button id="hudReset" disabled>重置位置和外观</button></div>
+ <label>${tr("宽度")} <output style="display:inline-block;width:64px;font-variant-numeric:tabular-nums" id="hudW"></output><input type="range" id="hudWidth" style="width:min(260px,58vw);height:28px;padding:0;cursor:pointer;accent-color:#5849ce;touch-action:pan-y" min="220" max="704" disabled></label>
+ <label>${tr("不透明度")} <output style="display:inline-block;width:64px;font-variant-numeric:tabular-nums" id="hudA"></output><input type="range" id="hudAlpha" style="width:min(260px,58vw);height:28px;padding:0;cursor:pointer;accent-color:#5849ce;touch-action:pan-y" min="10" max="100" disabled></label>
+ <button class="primary" id="hudEdit" disabled>${tr("预览并拖动")}</button>
+ <button id="hudReset" disabled>${tr("重置位置和外观")}</button></div>
  <div style="display:flex;align-items:center;gap:18px;margin:14px 0;flex-wrap:wrap">
- <div id="hudScreen" aria-label="桌面位置预览" style="position:relative;width:min(320px,100%);background:linear-gradient(145deg,#243657,#101929);border-radius:6px;overflow:hidden">
+ <div id="hudScreen" aria-label="${tr("桌面位置预览")}" style="position:relative;width:min(320px,100%);background:linear-gradient(145deg,#243657,#101929);border-radius:6px;overflow:hidden">
  <div id="hudBox" style="position:absolute;background:#101927;box-shadow:inset 0 0 0 2px #76daff;border-radius:3px;display:grid;place-items:center">
  <div style="width:75%;height:34%;border-top:2px solid #54c7ff;border-bottom:2px solid #ff727b"></div></div></div>
- <div><b>桌面位置预览</b><p id="hudCoords" style="font-variant-numeric:tabular-nums"></p><span class="muted" id="hudInfo"></span></div></div>
- <small>拖动桌面浮窗，松手自动保存位置。右键或等待 2 分钟锁定。锁定后鼠标穿透。建议使用无边框窗口模式。</small></article>`)
+ <div><b>${tr("桌面位置预览")}</b><p id="hudCoords" style="font-variant-numeric:tabular-nums"></p><span class="muted" id="hudInfo"></span></div></div>
+ <small>${tr("拖动桌面浮窗，松手自动保存位置。右键或等待 2 分钟锁定。锁定后鼠标穿透。建议使用无边框窗口模式。")}</small></article>`)
  const [on,w,a,edit,reset,info]=['On','Width','Alpha','Edit','Reset','Info'].map(k=>$('hud'+k))
  let editing=false, queue=Promise.resolve(), timer, revision=0
  function labels(){
@@ -586,11 +586,11 @@ function mountHud(target){
    current=c
    render(c)
    editing=c.edit
-   edit.textContent=editing?'完成调整':'预览并拖动'
-   info.textContent=editing?'可拖动 · 无实时数据时显示示例':on.checked?'已锁定 · 收到本局数据后显示':'已关闭'
+   edit.textContent=editing?tr('完成调整'):tr('预览并拖动')
+   info.textContent=editing?tr('可拖动 · 无实时数据时显示示例'):on.checked?tr('已锁定 · 收到本局数据后显示'):tr('已关闭')
    clearTimeout(timer)
    if(editing)timer=setTimeout(()=>{if(info.isConnected&&id===revision)sync()},350)
-  }).catch(()=>{info.textContent='浮窗设置读写失败，请刷新重试'})
+  }).catch(()=>{info.textContent=tr('浮窗设置读写失败，请刷新重试')})
  }
  on.onchange=()=>sync({enabled:on.checked})
  edit.onclick=()=>sync({edit:!editing})
@@ -1099,7 +1099,7 @@ $('skipRelease').onclick=()=>setSoftware('skip')
 function openMerge(){
  const dialog=$('mergeDialog'),path=$('oldFolder'),pick=$('pickOld'),go=$('mergeGo'),cancel=$('mergeCancel')
  const status=$('mergeStatus'),summary=$('mergeSummary'),info=$('mergeInfo')
- const labels={replay_folder:tr("录像目录"),live:tr("赛前浮窗"),post_popup:tr("赛后弹窗"),situation_live:tr("局势直播"),situation_recap:tr("终局回顾"),situation_style:tr("直播样式"),brief:tr("局中简报")}
+ const labels={replay_folder:tr("录像目录"),live:tr("赛前浮窗"),post_popup:tr("赛后弹窗"),situation_live:tr("局势直播"),situation_recap:tr("终局回顾"),situation_style:tr("直播样式"),brief:tr("局中简报"),score_hud:tr("综合局势浮窗")}
  let token='',done=false,busy=false,needsFolder=false
  function reset(message=''){
   token=''

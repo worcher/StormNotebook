@@ -10,6 +10,7 @@ from situation import service as situation
 from situation.brief import Controller as BriefController
 monitor=None
 briefing=None
+hud=None
 SITUATION_ASSETS={f'/situation/{name}':(name+'.html','text/html') for name in ('overlay','analysis','widget')}
 SITUATION_ASSETS['/situation/preview']=SITUATION_ASSETS['/situation/overlay']
 SITUATION_ASSETS.update({f'/situation/{name}.js':(name+'.js','text/javascript') for name in ('overlay','analysis','widget','poll','strip')})
@@ -94,6 +95,8 @@ def merge_library(folder, token):
                 monitor.reload_preferences()
             if briefing and 'brief' in keys:
                 briefing.reload()
+            if hud and 'score_hud' in keys:
+                hud.reload()
             with closing(db()) as c:
                 if post and 'post_popup' in keys:
                     post.enabled=c.execute("SELECT value FROM settings WHERE id='post_popup'").fetchone()==('1',)

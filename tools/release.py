@@ -56,7 +56,7 @@ SOURCE = COMMON + list(PROGRAM.values()) + list(PREVIEWS) + """
     src/native/Chat.cs src/native/Lobby.cs src/native/Overlay.cs src/native/Bridge.csproj
     tools/build_obs_tracks.py tools/build.ps1 tools/release.py tools/python.ps1 tools/extract_msi.py
     tests/smoke.py tests/test_i18n.py tests/test_migration.py tests/test_updates.py
-    tests/test_situation.py tests/test_brief.py tests/test_layout.py
+    tests/test_situation.py tests/test_brief.py tests/test_hud.py tests/test_layout.py
 """.split()
 START = f"""风暴小本本  v{VERSION}  |  Windows x64
 
