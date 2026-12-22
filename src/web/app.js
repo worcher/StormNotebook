@@ -587,9 +587,9 @@ function mountHud(target){
    render(c)
    editing=c.edit
    edit.textContent=editing?tr('完成调整'):tr('预览并拖动')
-   info.textContent=editing?tr('可拖动 · 无实时数据时显示示例'):on.checked?tr('已锁定 · 收到本局数据后显示'):tr('已关闭')
+   info.textContent=c.renderFailed&&(editing||on.checked)?tr('浮窗等待画面，请保持小本本网页打开，必要时刷新页面'):editing?tr('可拖动 · 无实时数据时显示示例'):on.checked?tr('已锁定 · 收到本局数据后显示'):tr('已关闭')
    clearTimeout(timer)
-   if(editing)timer=setTimeout(()=>{if(info.isConnected&&id===revision)sync()},350)
+   if(editing||on.checked)timer=setTimeout(()=>{if(info.isConnected&&id===revision)sync()},editing?350:5000)
   }).catch(()=>{info.textContent=tr('浮窗设置读写失败，请刷新重试')})
  }
  on.onchange=()=>sync({enabled:on.checked})
@@ -1207,3 +1207,41 @@ async function checkUpdates(){
 }
 checkUpdates()
 loadLibrary().then(()=>{if(lib)return sync(false)}).catch(e=>{$('main').textContent=tr("数据库加载失败，请重新启动工具。")+e.message})
+
+// One long poll per open notebook. The server gives a frame to one tab only.
+async function serveGameOverlay(){
+ let host,language
+ const remove=()=>{host?.remove();host=null}
+ for(;;){
+  try{
+   const job=await req('hud/render',{})
+   if(!job.ticket){
+    if(job.idle)remove()
+    continue
+   }
+   if(!host||language!==job.lang){
+    remove()
+    language=job.lang
+    host=document.createElement('iframe')
+    host.setAttribute('aria-hidden','true')
+    host.tabIndex=-1
+    host.inert=true
+    host.style.cssText='position:fixed;left:-10000px;top:0;border:0;pointer-events:none'
+    const loaded=new Promise(resolve=>host.onload=resolve)
+    host.src='/situation/overlay?game'
+    document.body.append(host)
+    await loaded
+   }
+   host.width=job.width
+   host.height=job.height
+   const pixels=await host.contentWindow.renderGameOverlay(job)
+   const r=await fetch('/hud/frame/'+job.ticket,{method:'POST',body:pixels})
+   if(!r.ok)throw Error(r.status)
+  }catch(error){
+   remove()
+   if(error.status===404)return
+   await new Promise(resolve=>setTimeout(resolve,1500))
+  }
+ }
+}
+serveGameOverlay()

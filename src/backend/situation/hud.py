@@ -5,6 +5,7 @@ import time
 from contextlib import closing
 import reader
 import i18n
+from .hud_renderer import Renderer
 
 DEFAULT = dict(enabled=False, width=352, opacity=90, x=24, y=120)
 
@@ -33,8 +34,31 @@ def screens(user):
     return rectangles
 
 
+def overlay_request(status, cfg, now, lang):
+    frame, age = live_frame(status, now) if cfg['enabled'] else (None, 0)
+    if not frame and not cfg['edit']:
+        return None
+    sample = not frame
+    if sample and cfg['enabled'] and status.get('state') == 'live' and status.get('frame'):
+        # Do not replace stale scores with fictitious ones during a live match.
+        return None
+    values = frame or [24, 2, 13, -4, 33, 72, 47, 35, 0, 0]
+    notice = ('示例' if sample else '调整中') if cfg['edit'] else ''
+    state = dict(frame=list(values), blueRight=bool(status.get('blueRight')),
+                 updated=status['updated'] if frame else 0, notice=notice,
+                 rev=status.get("rev") or json.dumps(values))
+    # Keep the page's late-data caption current even on unchanged frames.
+    return lang, cfg['width'], state, age if age >= 40 else 0
+
+
 class Hud:
+
+    def close(self):
+        if self.renderer:
+            self.renderer.close()
+
     def __init__(self, monitor):
+        self.renderer = Renderer()
         self.monitor = monitor
         self.lock = threading.RLock()
         self.cfg = DEFAULT.copy()
@@ -98,6 +122,7 @@ class Hud:
                 result.update(self.draft)
             if result['desktop']:
                 result['x'], result['y'] = self.position(result)
+            result['renderFailed'] = bool(self.renderer and self.renderer.failed)
             return result
 
     def position(self, cfg):
@@ -123,8 +148,11 @@ class Hud:
         canvas.pack(fill='both', expand=True)
         root.update_idletasks()
         hwnd = user.GetParent(root.winfo_id())
+        image = None
+        item = canvas.create_image(0, 0, anchor='nw')
         drag = []
         last = None
+        waiting_since = None
 
         pending = None
         destination = None
@@ -181,7 +209,7 @@ class Hud:
         lang = 'zh-CN'
 
         def refresh():
-            nonlocal last, next_check, lang
+            nonlocal last, next_check, lang, image, waiting_since
             now = time.monotonic()
             if now >= next_check:
                 next_check = now + 1
@@ -193,24 +221,30 @@ class Hud:
             edit = cfg['edit']
             root.after(16 if edit or time.monotonic() < getattr(self, 'draft_until', 0) else 80, refresh)
             status = self.monitor.local_snapshot()[0]
-            frame, age = live_frame(status, time.time()) if cfg['enabled'] else (None, 0)
-            right = bool(status.get('blueRight'))
-            expired = bool(cfg['enabled'] and status.get('state') == 'live'
-                           and status.get('frame') and not frame)
-            view = (frame, age, right, lang, expired)
-            if not edit and not frame:
-                cancel()
-                if last:
+            request = overlay_request(status, cfg, time.time(), lang)
+            renderer = self.renderer
+            renderer.submit(request)
+            result = renderer.result
+            if drag and edit and request and not renderer.failed:
+                return
+            cancel()
+            if not request or renderer.failed or not result or result[0] != request:
+                # Keep the previous valid picture for short paint delays, never
+                # across lock transitions or after expiry / end of the match.
+                if waiting_since is None:
+                    waiting_since = now
+                if last and (not request or renderer.failed or last[0]['edit'] != edit
+                             or now - waiting_since > 1):
                     root.withdraw()
                     last = None
+                    image = None
                 return
-            if drag and edit:
-                if not expired or (last and last[1:] == view):
-                    return
-            else:
-                cancel()
-            if last == (cfg, *view):
+            waiting_since = None
+            if last and last[0] == cfg and last[1] is result:
                 return
+            if not last or last[1] is not result:
+                image = tk.PhotoImage(data=result[1], format='PPM')
+                canvas.itemconfigure(item, image=image)
             prev = last[0] if last else {}
             if prev.get('opacity') != cfg['opacity']:
                 root.attributes('-alpha', cfg['opacity']/100)
@@ -227,74 +261,7 @@ class Hud:
                 root.update_idletasks()
             if any(prev.get(k) != cfg[k] for k in ('width','x','y')):
                 move(cfg['x'], cfg['y'], width)
-            if expired:
-                canvas.delete('all')
-                canvas.create_text(width/2, width*120/352, width=width*.85, justify='center',
-                                   fill='#e7eef9', font=('Microsoft YaHei UI', -round(width/24)),
-                                   text=i18n.translate('数据已过期，等待游戏继续写入', lang))
-            elif (not last or prev['width'] != width or prev['edit'] != edit
-                    or last[1:] != view):
-                draw(canvas, width/352, frame or [24,2,13,-4,33,72,47,35,0,0],
-                     i18n.translate('调整中' if frame else '示例', lang) if edit
-                     else f"{age} {i18n.translate('秒前', lang)}", right, lang)
-            last = cfg, *view
+            last = cfg, result
 
         refresh()
         root.mainloop()
-
-
-def draw(c, s, v, note, blue_right=False, lang='zh-CN'):
-    def tr(key):
-        return i18n.translate(key, lang)
-
-    # Values are always in blue/red order. Mirror geometry only.
-    def screen_x(x):
-        return (352-x if blue_right else x)*s
-
-    c.delete('all')
-    blue, red, white, rail = '#55c7ff', '#ff727b', '#e7eef9', '#2b3546'
-
-    def label(x,y,value,size,color=white):
-        c.create_text(screen_x(x),y*s,text=value,fill=color,font=('Microsoft YaHei UI',-round(size*s),'bold'))
-
-    def bar(x,y,w,color,h=5):
-        if w:
-            c.create_rectangle(screen_x(x),(y-h/2)*s,screen_x(x+w),(y+h/2)*s,fill=color,outline='')
-
-    bar(0,32,352,'#111d2c',64)
-    label(176,14,'◉  '+tr('综合局势'),14)
-    label(26,30,tr('蓝方'),15,blue)
-    label(324,30,tr('红方'),15,red)
-    label(322,7,note,8,'#ffd478')
-    n = v[0]
-    direction = -n if blue_right else n
-    label(176,37,('« ' if direction>0 else '')+str(abs(n))+(' »' if direction<0 else ''),27,blue if n>0 else red if n else white)
-    bar(12,58,328,rail,6)
-    bar(176,58,-1.64*n,blue if n>0 else red,6)
-    bar(175,58,2,white,10)
-    for i,title in enumerate(['等级','建筑','兵线','资源','机制']):
-        y = 77+i*20
-        label(176,y,tr(title),11 if lang=='en' else 13)
-        bar(42,y,109,rail)
-        bar(201,y,109,rail)
-        n = v[i+1]
-        if n:
-            color = blue if n>0 else red
-            label(25 if n>0 else 327,y,abs(n),15,color)
-            bar(151 if n>0 else 201,y,-1.09*n,color)
-    for y in (169,202):
-        bar(12,y,328,rail,1)
-    label(176,185,tr('临场发挥'),11 if lang=='en' else 14)
-    label(176,222,tr('终局威胁度'),12 if lang=='en' else 14)
-    for i,color in enumerate((blue,red)):
-        x,sign = (26,1) if not i else (326,-1)
-        for j,y,length in [(6,185,62),(8,225,78)]:
-            n = v[j+i]
-            label(x,y if j==6 else 220,n if n is not None else '–',19,color)
-            start = x+sign*(44 if j==6 else 25)
-            bar(start,y,sign*length,rail)
-            bar(start,y,sign*length*(n or 0)/100,color)
-            if j==6:
-                bar(start+sign*31,y,1,white,8)
-                if n is not None:
-                    label(x+sign*28,y,'↓↘→↗↑'[sum(n>=t for t in (36,45,56,65))],16,color)

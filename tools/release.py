@@ -22,7 +22,7 @@ BACKEND = """
     updater.py launcher.py i18n.py project_paths.py
 """.split()
 BACKEND += ['situation/'+n for n in '''
-    __init__.py service.py stream.py brief.py hud.py
+    __init__.py service.py stream.py brief.py hud.py hud_renderer.py
     model/rules.json model/create.txt model/convert.txt model/travel.txt model/more45_broad.txt
     model/more45_push.txt model/surv.npy model/surv_new.npy
 '''.split()]

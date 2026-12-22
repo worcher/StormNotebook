@@ -348,5 +348,57 @@ function setupPreview(){
     show('recap');report(minimal?tr("仅本页可见"):tr("静态预览 · 仅本页可见"));
   });
 }
-if(previewWindow)setupPreview();
-listen();
+// Paint only when the local notebook requests a still. This frame is never
+// connected to OBS polling or recap previews. Background tabs may pause rAF.
+if(location.search==='?game'){
+  window.renderGameOverlay=async ({width,height,state})=>{
+    if(!validFrame(state.frame))throw Error('Invalid frame');
+    await handleState({...state,id:'desktop',state:'live',openedAt:1});
+    if(state.notice)$('late').textContent=tr(state.notice);
+    const svg=$('scores').cloneNode(true);
+    svg.prepend($('symbols').querySelector('defs').cloneNode(true));
+    svg.setAttribute('width',width);
+    svg.setAttribute('height',height);
+    // Standalone SVG images don't inherit the page's CSS. Carry over the
+    // board's own styles, including the active language and color variables.
+    const css=document.createElementNS(svg.namespaceURI,'style');
+    css.textContent=[...document.querySelectorAll('style')].map(s=>s.textContent).join('\n')
+      .replaceAll('html:lang(en)',':root:lang(en)');
+    svg.setAttribute('lang',document.documentElement.lang);
+    svg.prepend(css);
+    const blob=new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'});
+    const url=URL.createObjectURL(blob);
+    const img=new Image();
+    const canvas=document.createElement('canvas');
+    canvas.width=width;canvas.height=height;
+    const ctx=canvas.getContext('2d');
+    try{
+      img.src=url;
+      await img.decode();
+      ctx.drawImage(img,0,0,width,height);
+    }finally{URL.revokeObjectURL(url)}
+    ctx.drawImage($('heat'),0,height*5/6,width,height/6);
+    const late=$('late');
+    if(late.textContent){
+      const style=getComputedStyle(late);
+      ctx.font=style.font;
+      const pad=parseFloat(style.paddingRight);
+      const w=ctx.measureText(late.textContent).width+2*pad;
+      const h=parseFloat(style.lineHeight);
+      ctx.fillStyle=style.backgroundColor;
+      ctx.fillRect(width-w,0,w,h);
+      ctx.fillStyle=style.color;
+      ctx.textBaseline='middle';
+      ctx.fillText(late.textContent,width-w+pad,h/2);
+    }
+    const rgba=ctx.getImageData(0,0,width,height).data;
+    const rgb=new Uint8Array(width*height*3);
+    for(let i=0,j=0;i<rgba.length;i+=4){
+      rgb[j++]=rgba[i];rgb[j++]=rgba[i+1];rgb[j++]=rgba[i+2];
+    }
+    return rgb;
+  };
+}else{
+  if(previewWindow)setupPreview();
+  listen();
+}

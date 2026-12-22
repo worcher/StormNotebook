@@ -137,7 +137,7 @@ html:lang(en) #scores #head{font-size:12px;letter-spacing:0}
   // Only the threat rail moves when the score is unchanged.
   const paint=$('heat').getContext('2d');
   paint.setTransform(3,0,0,3,0,0);
-  const reduced=matchMedia('(prefers-reduced-motion:reduce)');
+  const reduced=location.search==='?game'?{matches:true,addEventListener(){}}:matchMedia('(prefers-reduced-motion:reduce)');
   function fire(side,value,sec){
     if(!value)return;
     const n=limit(value/100),heat=limit((n-.1)/.9),w=n*78;

@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src/backend'))
 import app
@@ -27,24 +27,103 @@ class HudTests(unittest.TestCase):
         self.panel = hud.Hud(self.monitor)
 
     def test_spawn_sides_preserve_blue_values(self):
+        cfg = dict(hud.DEFAULT, enabled=True, edit=False)
         for right in (False, True):
-            canvas = Mock()
-            hud.draw(canvas, 1, FRAME, '', right)
-            labels = {c.kwargs['text']: c for c in canvas.create_text.call_args_list}
-            for label in ('蓝方', 28, 68, 14):
-                self.assertEqual(labels[label].args[0] > 176, right)
-            for label in ('红方', 12, 42, 3):
-                self.assertEqual(labels[label].args[0] < 176, right)
-            self.assertIn('35 »' if right else '« 35', labels)
-            bar = canvas.create_rectangle.call_args_list[2]
-            self.assertEqual(bar.args[2] > 176, right)
-            self.assertEqual(bar.kwargs['fill'], labels['蓝方'].kwargs['fill'])
+            status = dict(state='live', updated=100, frame=FRAME, blueRight=right,
+                          players=['private'], preview={'id': 'OBS'})
+            request = hud.overlay_request(status, cfg, 101, 'en')
+            state = request[2]
+            self.assertEqual(state['frame'], FRAME)
+            self.assertIsNot(state['frame'], FRAME)
+            self.assertEqual(state['blueRight'], right)
+            self.assertNotIn('players', state)
+            self.assertNotIn('preview', state)
 
-    def test_english_board(self):
-        canvas = Mock()
-        hud.draw(canvas, 1, FRAME, 'Sample', lang='en')
-        labels = {c.kwargs['text'] for c in canvas.create_text.call_args_list}
-        self.assertTrue({'Blue', 'Red', 'Level', 'Performance', 'Core threat'} <= labels)
+    def test_only_visible_changes_trigger_capture(self):
+        status = dict(state='live', updated=100, frame=FRAME)
+        cfg = dict(hud.DEFAULT, enabled=True, edit=False)
+        req = hud.overlay_request(status, cfg, 101, 'en')
+        cfg.update(x=120, y=200, opacity=20)
+        self.assertEqual(req, hud.overlay_request(status, cfg, 139, 'en'))
+        self.assertNotEqual(req, hud.overlay_request(status, cfg, 140, 'en'))
+        self.assertNotEqual(req, hud.overlay_request(status, cfg, 101, 'zh-CN'))
+        cfg.update(width=704)
+        self.assertNotEqual(req, hud.overlay_request(status, cfg, 101, 'en'))
+
+    def test_preview_never_replaces_expired_live_frame(self):
+        cfg = dict(hud.DEFAULT, edit=True, enabled=True)
+        status = dict(state='live', updated=100, frame=FRAME)
+        self.assertIsNone(hud.overlay_request(status, cfg, 160, 'en'))
+        self.assertIsNone(hud.overlay_request(status, cfg, 99, 'en'))
+        status.update(state='waiting')
+        self.assertEqual(hud.overlay_request(status, cfg, 160, 'en')[2]['notice'], '示例')
+        cfg.update(edit=False)
+        self.assertIsNone(hud.overlay_request(status, cfg, 160, 'en'))
+
+    def test_one_tab_per_frame_and_stale_uploads(self):
+        renderer = self.panel.renderer
+        req = ('en', 220, {'frame': FRAME}, 0)
+        renderer.submit(req)
+        first = renderer.next_frame(0)
+        self.assertNotIn('ticket', renderer.next_frame(0))
+        renderer.submit(('en', 352, {'frame': FRAME}, 0))
+        second = renderer.next_frame(0)
+        self.assertFalse(renderer.accept(first['ticket'], b''))
+        self.assertIsNone(renderer.result)
+        with self.assertRaises(ValueError):
+            renderer.accept(second['ticket'], b'short')
+        pixels = bytes(352*240*3)
+        self.assertTrue(renderer.accept(second['ticket'], pixels))
+        self.assertEqual(renderer.result[1], b'P6\n352 240\n255\n' + pixels)
+        self.assertFalse(renderer.accept(second['ticket'], pixels))
+        renderer.submit(None)
+        self.assertIsNone(renderer.result)
+        self.assertTrue(renderer.next_frame(0)['idle'])
+
+    def test_tab_timeout_and_recovery(self):
+        renderer = self.panel.renderer
+        with patch('time.monotonic', return_value=100):
+            renderer.submit(('en', 220, {'frame': FRAME}, 0))
+            ticket = renderer.next_frame(0)['ticket']
+        with patch('time.monotonic', return_value=110):
+            self.assertTrue(renderer.failed)
+            new = renderer.next_frame(0)['ticket']
+            self.assertNotEqual(ticket, new)
+            self.assertTrue(renderer.accept(new, bytes(220*150*3)))
+            self.assertFalse(renderer.failed)
+        with patch('time.monotonic', return_value=120):
+            self.assertTrue(renderer.failed)
+            renderer.next_frame(0)
+            self.assertFalse(renderer.failed)
+
+    def test_frame_endpoints(self):
+        import threading
+        from http.client import HTTPConnection
+        server = self.enterContext(app.LocalServer(('127.0.0.1', 0), app.Handler))
+        host = f'127.0.0.1:{server.server_port}'
+        self.enterContext(patch.object(app, 'host', host))
+        self.enterContext(patch.object(app, 'url', 'http://'+host))
+        self.enterContext(patch.object(app, 'hud', self.panel))
+        worker = threading.Thread(target=server.serve_forever, args=(.05,), daemon=True)
+        worker.start()
+        self.addCleanup(worker.join)
+        self.addCleanup(server.shutdown)
+        self.panel.renderer.submit(('en', 220, {'frame': FRAME}, 0))
+        with closing(HTTPConnection(host, timeout=4)) as client:
+            headers = {'Origin': 'http://'+host}
+            client.request('POST', '/hud/render', b'{}')
+            self.assertEqual(client.getresponse().status, 403)
+            client.request('POST', '/hud/render', b'{}', headers)
+            job = json.loads(client.getresponse().read())
+            self.assertEqual(job['state']['frame'], FRAME)
+            client.request('POST', '/hud/frame/'+job['ticket'], bytes(220*150*3), headers)
+            self.assertTrue(json.loads(client.getresponse().read()))
+            for path in ('/situation/overlay', '/situation/overlay?game'):
+                client.request('GET', path)
+                response = client.getresponse()
+                csp = response.getheader('Content-Security-Policy')
+                self.assertEqual('blob:' in csp, path.endswith('?game'))
+                response.read()
 
     def test_expiry_and_recovery(self):
         status = dict(frame=FRAME, state='live', updated=100)

@@ -141,8 +141,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type',kind+'; charset=utf-8')
         self.send_header('Cache-Control','no-store')
-        ancestors="'self'" if self.path in ('/situation/widget','/situation/preview') else "'none'"
-        self.send_header('Content-Security-Policy',f"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors {ancestors}; base-uri 'none'")
+        ancestors="'self'" if self.path in ('/situation/widget','/situation/preview','/situation/overlay?game') else "'none'"
+        images="img-src 'self' blob:; " if self.path=='/situation/overlay?game' else ''
+        self.send_header('Content-Security-Policy',f"default-src 'self'; {images} style-src 'self' 'unsafe-inline'; frame-ancestors {ancestors}; base-uri 'none'")
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Content-Length',str(len(data)))
         self.end_headers()
@@ -203,6 +204,18 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError,TypeError):return self.send_error(400)
             except OSError:return self.send_error(500)
             return self.send(value)
+        if self.path=='/hud/render' and hud:
+            if self.headers.get('Content-Length')!='2' or self.rfile.read(2)!=b'{}':return self.send_error(400)
+            try:
+                return self.send(hud.renderer.next_frame())
+            except ConnectionError:
+                return
+        if self.path.startswith('/hud/frame/') and hud:
+            try:
+                size=int(self.headers.get('Content-Length','0'))
+                if not 0<size<=704*480*3:raise ValueError()
+                return self.send(hud.renderer.accept(self.path[11:], self.rfile.read(size)))
+            except ValueError:return self.send_error(400)
         if self.path=='/hud':
             try:
                 size=int(self.headers.get('Content-Length','0'))
@@ -371,4 +384,6 @@ if __name__=='__main__':
     print(tr('风暴小本本')+'  '+url+'\n'+tr('保持此窗口运行即可自动识别加载阵容并导入赛后录像。'),flush=True)
     if '--test' not in sys.argv:webbrowser.open(url)
     try:server.serve_forever()
-    finally:briefing.close()
+    finally:
+        hud.close()
+        briefing.close()
