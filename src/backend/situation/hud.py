@@ -1,4 +1,5 @@
 import ctypes
+import math
 import json
 import threading
 import time
@@ -15,6 +16,12 @@ def live_frame(status, now):
         if 0 <= age < 60:
             return status['frame'], int(age)
     return None, 0
+
+
+def board_note(edit, frame, age, lang):
+    if edit:
+        return i18n.translate('调整中' if frame else '示例', lang)
+    return f"{age} {i18n.translate('秒前', lang)}" if age >= 40 else ''
 
 
 def screens(user):
@@ -197,7 +204,8 @@ class Hud:
             right = bool(status.get('blueRight'))
             expired = bool(cfg['enabled'] and status.get('state') == 'live'
                            and status.get('frame') and not frame)
-            view = (frame, age, right, lang, expired)
+            note = board_note(edit, frame, age, lang)
+            view = (frame, note, right, lang, expired)
             if not edit and not frame:
                 cancel()
                 if last:
@@ -235,8 +243,7 @@ class Hud:
             elif (not last or prev['width'] != width or prev['edit'] != edit
                     or last[1:] != view):
                 draw(canvas, width/352, frame or [24,2,13,-4,33,72,47,35,0,0],
-                     i18n.translate('调整中' if frame else '示例', lang) if edit
-                     else f"{age} {i18n.translate('秒前', lang)}", right, lang)
+                     note, right, lang)
             last = cfg, *view
 
         refresh()
@@ -251,24 +258,40 @@ def draw(c, s, v, note, blue_right=False, lang='zh-CN'):
     def screen_x(x):
         return (352-x if blue_right else x)*s
 
+    # Match Math.round in widget.js without mutating the shared snapshot.
+    v = [None if value is None else math.floor(value + 0.5) for value in v]
     c.delete('all')
     blue, red, white, rail = '#55c7ff', '#ff727b', '#e7eef9', '#2b3546'
 
     def label(x,y,value,size,color=white):
-        c.create_text(screen_x(x),y*s,text=value,fill=color,font=('Microsoft YaHei UI',-round(size*s),'bold'))
+        family = 'Bahnschrift' if isinstance(value, int) else 'Microsoft YaHei UI'
+        c.create_text(screen_x(x),y*s,text=value,fill=color,font=(family,-round(size*s),'bold'))
 
     def bar(x,y,w,color,h=5):
         if w:
             c.create_rectangle(screen_x(x),(y-h/2)*s,screen_x(x+w),(y+h/2)*s,fill=color,outline='')
 
-    bar(0,32,352,'#111d2c',64)
-    label(176,14,'◉  '+tr('综合局势'),14)
-    label(26,30,tr('蓝方'),15,blue)
-    label(324,30,tr('红方'),15,red)
-    label(322,7,note,8,'#ffd478')
+    bar(0,32,352,'#111c2c',64)
+    # Keep the title and age fixed when the teams swap sides.
+    c.create_text(176*s,11*s,text='◉  '+tr('综合局势'),fill=white,
+                  font=('Microsoft YaHei UI',-round(13*s),'bold'))
+    label(30,30,tr('蓝方'),16,blue)
+    label(322,30,tr('红方'),16,red)
+    if note:
+        c.create_text(350*s,6*s,text=note,anchor='e',fill='#ffd478',
+                      font=('Microsoft YaHei UI',-round(8*s),'bold'))
     n = v[0]
-    direction = -n if blue_right else n
-    label(176,37,('« ' if direction>0 else '')+str(abs(n))+(' »' if direction<0 else ''),27,blue if n>0 else red if n else white)
+    magnitude = abs(n)
+    tone = blue if n>0 else red if n else white
+    label(176,38,magnitude,28,tone)
+    edge = 144 if magnitude == 100 else 151 if magnitude > 9 else 158
+    for j in range(math.ceil(magnitude/20)):
+        center = edge - j*10
+        points = []
+        for dx,dy in ((4,-9),(-1,-9),(-7,0),(-1,9),(4,9),(-2,0)):
+            x = center+dx
+            points.extend((screen_x(x if n>0 else 352-x), (38+dy)*s))
+        c.create_polygon(*points,fill=tone,outline='')
     bar(12,58,328,rail,6)
     bar(176,58,-1.64*n,blue if n>0 else red,6)
     bar(175,58,2,white,10)
@@ -280,7 +303,7 @@ def draw(c, s, v, note, blue_right=False, lang='zh-CN'):
         n = v[i+1]
         if n:
             color = blue if n>0 else red
-            label(25 if n>0 else 327,y,abs(n),15,color)
+            label(25 if n>0 else 327,y,abs(n),16,color)
             bar(151 if n>0 else 201,y,-1.09*n,color)
     for y in (169,202):
         bar(12,y,328,rail,1)
@@ -290,11 +313,14 @@ def draw(c, s, v, note, blue_right=False, lang='zh-CN'):
         x,sign = (26,1) if not i else (326,-1)
         for j,y,length in [(6,185,62),(8,225,78)]:
             n = v[j+i]
-            label(x,y if j==6 else 220,n if n is not None else '–',19,color)
+            size = (21 if j==6 else 25) - (2 if n==100 else 0)
+            label(x,y if j==6 else 220,n if n is not None else '–',
+                  size,color if n is not None else '#718098')
             start = x+sign*(44 if j==6 else 25)
             bar(start,y,sign*length,rail)
             bar(start,y,sign*length*(n or 0)/100,color)
             if j==6:
                 bar(start+sign*31,y,1,white,8)
                 if n is not None:
-                    label(x+sign*28,y,'↓↘→↗↑'[sum(n>=t for t in (36,45,56,65))],16,color)
+                    grade = sum(n>=t for t in (36,45,56,65))
+                    label(x+sign*28,y,'↓↘→↗↑'[grade],16,'#9ba9ba' if grade==2 else color)

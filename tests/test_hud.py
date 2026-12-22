@@ -35,10 +35,39 @@ class HudTests(unittest.TestCase):
                 self.assertEqual(labels[label].args[0] > 176, right)
             for label in ('红方', 12, 42, 3):
                 self.assertEqual(labels[label].args[0] < 176, right)
-            self.assertIn('35 »' if right else '« 35', labels)
+            self.assertIn(35, labels)
+            self.assertEqual(canvas.create_polygon.call_count, 2)
+            for arrow in canvas.create_polygon.call_args_list:
+                self.assertEqual(arrow.args[0] > 176, right)
             bar = canvas.create_rectangle.call_args_list[2]
             self.assertEqual(bar.args[2] > 176, right)
             self.assertEqual(bar.kwargs['fill'], labels['蓝方'].kwargs['fill'])
+
+    def test_rounding_and_lead_chevrons(self):
+        for value, rounded, count in ((-100, -100, 5), (-20.5, -20, 1), (-0.5, 0, 0),
+                                      (0.5, 1, 1), (20.5, 21, 2), (57.6, 58, 3),
+                                      (61, 61, 4), (100, 100, 5)):
+            for right in (False, True):
+                with self.subTest(value=value, right=right):
+                    frame = [value] + FRAME[1:]
+                    frame[6] = None
+                    before = frame.copy()
+                    canvas = Mock()
+                    hud.draw(canvas, 1, frame, '', right)
+                    self.assertEqual(frame, before)
+                    labels = [c.kwargs['text'] for c in canvas.create_text.call_args_list]
+                    self.assertIn(abs(rounded), labels)
+                    self.assertIn('–', labels)
+                    self.assertEqual(canvas.create_polygon.call_count, count)
+                    for arrow in canvas.create_polygon.call_args_list:
+                        self.assertEqual(arrow.args[0] > 176, (rounded < 0) != right)
+
+    def test_age_note_and_preview(self):
+        self.assertEqual(hud.board_note(False, FRAME, 39, 'en'), '')
+        self.assertEqual(hud.board_note(False, FRAME, 40, 'en'), '40 sec ago')
+        self.assertEqual(hud.board_note(False, FRAME, 59, 'zh-CN'), '59 秒前')
+        self.assertEqual(hud.board_note(True, None, 0, 'zh-CN'), '示例')
+        self.assertEqual(hud.board_note(True, FRAME, 45, 'zh-CN'), '调整中')
 
     def test_english_board(self):
         canvas = Mock()
