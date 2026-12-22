@@ -540,9 +540,84 @@ function mountBrief(){
  demo.onclick=()=>syncBrief('preview')
  syncBrief()
 }
+function mountHud(target){
+ target.parentElement.insertAdjacentHTML('afterend',`<article class="pad">
+ <div class="row"><h2>综合局势 · 游戏浮窗</h2><label><input id="hudOn" type="checkbox" disabled> 对局中自动显示</label></div>
+ <div class="tools">
+ <label>宽度 <output style="display:inline-block;width:64px;font-variant-numeric:tabular-nums" id="hudW"></output><input type="range" id="hudWidth" style="width:min(260px,58vw);height:28px;padding:0;cursor:pointer;accent-color:#5849ce;touch-action:pan-y" min="220" max="704" disabled></label>
+ <label>不透明度 <output style="display:inline-block;width:64px;font-variant-numeric:tabular-nums" id="hudA"></output><input type="range" id="hudAlpha" style="width:min(260px,58vw);height:28px;padding:0;cursor:pointer;accent-color:#5849ce;touch-action:pan-y" min="10" max="100" disabled></label>
+ <button class="primary" id="hudEdit" disabled>预览并拖动</button>
+ <button id="hudReset" disabled>重置位置和外观</button></div>
+ <div style="display:flex;align-items:center;gap:18px;margin:14px 0;flex-wrap:wrap">
+ <div id="hudScreen" aria-label="桌面位置预览" style="position:relative;width:min(320px,100%);background:linear-gradient(145deg,#243657,#101929);border-radius:6px;overflow:hidden">
+ <div id="hudBox" style="position:absolute;background:#101927;box-shadow:inset 0 0 0 2px #76daff;border-radius:3px;display:grid;place-items:center">
+ <div style="width:75%;height:34%;border-top:2px solid #54c7ff;border-bottom:2px solid #ff727b"></div></div></div>
+ <div><b>桌面位置预览</b><p id="hudCoords" style="font-variant-numeric:tabular-nums"></p><span class="muted" id="hudInfo"></span></div></div>
+ <small>拖动桌面浮窗，松手自动保存位置。右键或等待 2 分钟锁定。锁定后鼠标穿透。建议使用无边框窗口模式。</small></article>`)
+ const [on,w,a,edit,reset,info]=['On','Width','Alpha','Edit','Reset','Info'].map(k=>$('hud'+k))
+ let editing=false, queue=Promise.resolve(), timer, revision=0
+ function labels(){
+  $('hudW').textContent=w.value+' px'
+  $('hudA').textContent=a.value+'%'
+ }
+ let current, raf=0
+ function render(c){
+   const [left,top,sw,sh]=c.desktop||[0,0,screen.width,screen.height]
+   const height=Math.round(c.width*240/352)
+   $('hudScreen').style.aspectRatio=sw+'/'+sh
+   Object.assign($('hudBox').style,{left:100*(c.x-left)/sw+'%',top:100*(c.y-top)/sh+'%',
+    opacity:c.opacity/100,width:100*c.width/sw+'%',height:100*height/sh+'%'})
+   $('hudCoords').textContent='X '+c.x+'　 Y '+c.y+'　 ·　 '+c.width+' × '+height+' px'
+ }
+ function sync(body){
+  const id=++revision
+  queue=queue.then(()=>{
+   if(body?.preview && id!==revision)return
+   return req('hud',body)
+  }).then(c=>{
+   if(body?.preview)return
+   if(!info.isConnected||id!==revision)return
+   if(c.error)throw Error(c.error)
+   for(const el of [on,w,a,edit,reset])el.disabled=false
+   on.checked=c.enabled
+   w.value=c.width
+   a.value=c.opacity
+   labels()
+   current=c
+   render(c)
+   editing=c.edit
+   edit.textContent=editing?'完成调整':'预览并拖动'
+   info.textContent=editing?'可拖动 · 无实时数据时显示示例':on.checked?'已锁定 · 收到本局数据后显示':'已关闭'
+   clearTimeout(timer)
+   if(editing)timer=setTimeout(()=>{if(info.isConnected&&id===revision)sync()},350)
+  }).catch(()=>{info.textContent='浮窗设置读写失败，请刷新重试'})
+ }
+ on.onchange=()=>sync({enabled:on.checked})
+ edit.onclick=()=>sync({edit:!editing})
+ reset.onclick=()=>sync({x:24,y:120,width:352,opacity:90,edit:true})
+ const values=()=>({width:+w.value,opacity:+a.value})
+ w.oninput=a.oninput=()=>{
+  ++revision
+  clearTimeout(timer)
+  labels()
+  render({...current,...values()})
+  if(!raf)raf=requestAnimationFrame(()=>{
+   raf=0
+   sync({...values(),preview:true})
+  })
+ }
+ w.onchange=a.onchange=()=>{
+  cancelAnimationFrame(raf)
+  raf=0
+  sync(values())
+ }
+ sync()
+}
+
 async function liveView(){
  $('main').innerHTML=("<article class=\"pad\"><h2 id=\"liveStatus\">"+tr("正在检查…")+"</h2></article><article class=\"pad\"><div class=\"tools\"><label>"+tr("加载时自动弹出")+"<select id=\"enabled\">")+opt('yes',tr("开启"))+opt('no',tr("关闭"))+("</select></label><label>"+tr("历史范围")+"<select id=\"range\">")+opt('all',tr("合并目录账号"))+opt('current',tr("仅本局账号"))+("</select></label><label>"+tr("自动隐藏")+"<select id=\"seconds\">")+[20,30,45,90,0].map(n=>opt(n,n?n+(" "+tr("秒")):tr("手动隐藏"))).join('')+("</select></label><label>"+tr("本人识别")+"<select style=\"max-width:290px\" id=\"who\">")+opt('',tr("自动识别"))+[...owners.keys()].map(id=>opt(id,name(id)+' · '+id)).join('')+("</select></label></div><div class=\"tools\"><button class=\"primary\" id=\"demo\">"+tr("预览上一局")+"</button><button id=\"showLive\">"+tr("重新显示")+"</button><button id=\"endLive\">"+tr("清除画面")+"</button></div><p class=\"muted\">"+tr("拖动标题移动浮窗　·　Alt + Shift + H 显示或隐藏")+"</p></article><article id=\"livePanel\"></article>")
  const target=$('liveStatus')
+ mountHud(target)
  $('main').insertAdjacentHTML('afterbegin',("<article class=\"pad\"><div class=\"row\"><h2>"+tr("OBS / 哔哩哔哩直播姬")+"</h2><small>"+tr("1280 × 540　·　阵容实色背景")+"</small></div><div class=\"tools\"><input id=\"obsAddress\" aria-label=\""+tr("直播浏览器源地址")+"\" readonly><button id=\"copyObs\">"+tr("复制地址")+"</button><a href=\"/obs\" target=\"_blank\" rel=\"noopener\">"+tr("打开直播画面")+"</a></div><small>"+tr("预览会同步到直播源，清除画面后自动隐藏。")+"</small></article>"))
  const obsAddress=$('obsAddress')
  obsAddress.value=location.origin+'/obs'

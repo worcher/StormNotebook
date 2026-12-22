@@ -373,6 +373,7 @@ class Monitor:
         self.generation = 0
         self.enabled = bool(row and row[0] == "1")
         self.local = False
+        self.local_users = set()
         self.snapshot = idle(self.enabled)
         self._latest = self.snapshot
 
@@ -467,10 +468,11 @@ class Monitor:
             self._latest = idle(active)
             self.changed.set()
 
-    def set_local(self, value):
+    def set_local(self, value, source="brief"):
         with self.lock:
             was_active = self.enabled or self.local
-            self.local = value
+            (self.local_users.add if value else self.local_users.discard)(source)
+            self.local = bool(self.local_users)
             self._update_watch(was_active)
 
     def configure(self, value):
