@@ -52,7 +52,7 @@ The timeline uses five-second samples. The game writes events in batches, so the
 
 | Browser source | Size | What viewers see |
 | --- | --- | --- |
-| [Roster Overlay](http://127.0.0.1:18764/obs) | 1280 × 540 | A map-specific intro, names, top heroes and win rates. Personal tags, chat and replay paths stay private. |
+| [Roster Overlay](http://127.0.0.1:18764/obs) | 1280 × 540 | A map-specific intro, names, current hero, favorite hero portraits and win rates. Personal tags, chat and replay paths stay private. |
 | [Live Analysis](http://127.0.0.1:18764/situation/overlay) | Classic 352 × 240 · Minimal 352 × 40 | Choose **Overlay style** in Live Analysis. Classic is the default. Minimal shows advantage in one line, briefly highlighting performance and core threat changes before returning to advantage. Both use the same URL. |
 
 Copy the URL from the corresponding page into a browser source on the same PC. Enable **Live Analysis** before the match for the small scoreboard. It starts off and remembers your choice. **Open analysis** shows the full timeline privately.

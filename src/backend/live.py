@@ -3,13 +3,15 @@ from collections import Counter
 from pathlib import Path
 from contextlib import closing
 import i18n
-from project_paths import OVERLAY
+from project_paths import OVERLAY, RESOURCES
 from reader import BASE, DOTNET, db, dump, mpyq
 
 DLL=BASE/'vendor/HeroesDecode/tools/net10.0/any/Lobby.dll'
 TEMP=Path(os.environ.get('TEMP',''))/'Heroes of the Storm'
 DEFAULT=dict(enabled=True,seconds=30,scope='all',me='')
 TOON=re.compile(r'[1-9]\d*-Hero-\d+-[1-9]\d*')
+# 加载大厅里的英雄属性 ID → TargetPortrait 图片 slug，用于浮窗的“当前英雄”列。
+hero_attrs=json.loads((RESOURCES/'hero-attributes.json').read_text(encoding='utf8'))
 
 def decode(raw):
     if not 100<len(raw)<8000000:raise ValueError('大厅文件大小异常')
@@ -21,11 +23,33 @@ def decode(raw):
         if not p['id']:p['kind']='Unknown'
     return lobby
 
+def parties(raw,players):
+    """组队返回组号；只有大厅明确标记单排才返回 0；无法判断保留未知。"""
+    found,ids={},{}
+    for p in players:
+        uid=p['id'];party=p.get('party')
+        if not uid or not party:continue
+        key=(p['team'],party)
+        if key not in ids:ids[key]=len(ids)+1
+        found[uid]=ids[key]
+    if raw is None:return found
+    # 单排仍需大厅里的明确标记；昵称匹配不唯一或字段缺失时保持未知。
+    for p in players:
+        uid=p['id']
+        if not uid or uid in found or 'party' not in p or p.get('party'):continue
+        name=p['name'].encode()
+        hits=[m.start() for m in re.finditer(re.escape(name),raw) if m.start()>=15 and raw[m.start()-1]==len(name)]
+        if len(hits)==1:
+            j=hits[0]
+            if raw[j-2]&48==32 and raw[j-7:j-5]==b'\x40\x00':
+                found[uid]=0
+    return found
+
 def match_id(lobby):
     ids=sorted(p['id'] for p in lobby['players'] if p['kind']=='Human')
     return hashlib.sha256(dump([lobby['build'],lobby['seed'],ids]).encode()).hexdigest()[:24]
 
-def summary(lobby,lib,config,title,preview=None):
+def summary(lobby,lib,config,title,preview=None,groups=None):
     roster=lobby['players']
     people=[p for p in roster if p['kind']=='Human']
     ids=[p['id'] for p in people]
@@ -77,27 +101,44 @@ def summary(lobby,lib,config,title,preview=None):
         n,w,l=s
         if not n:return '0 局 · —'
         return str(n)+' 局'+('*' if w+l<n else '')+' · '+(f'{100*w/(w+l):.1f}%' if w+l else '—')
+    def rate(s):
+        n,w,l=s
+        return f'{100*w/(w+l):.1f}%' if w+l else '—'
     def favorites(heroes):
-        return '\n'.join(f'{name} × {count}' for name,count in heroes.most_common(2)) or '暂无历史'
+        top=heroes.most_common(2)
+        text='\n'.join(f'{name} × {count}' for name,count in top) or '暂无历史'
+        items=[dict(name=name,slug=portraits.get(name,''),count=count) for name,count in top]
+        return text,items
 
+    portraits=lib.get('heroPortraits') or {}
+    groups=groups or {}
     rows=[]
     for p in sorted(roster,key=lambda p:p['team']!=me['team']):
         if p is me:continue
         uid=p['id'];human=p['kind']=='Human'
         h=history.get(uid) if human else None
+        fav,favs=favorites(h['hero']) if h else ('—',[])
         rows.append(dict(side='队友' if p['team']==me['team'] else '对手',
             name=(p['name'] or uid) if human else '电脑 / 无账号',id=uid if human else '',
             hasTag=uid in lib['tags'],tag=lib['tags'].get(uid,'无标签') if human else '—',
-            fav=favorites(h['hero']) if h else '—',
+            fav=fav,favs=favs,hero=hero_attrs.get(p.get('hero') or '','') if human else '',
             ally=result(h['ally']) if h else '—',enemy=result(h['enemy']) if h else '—',
+            party=groups.get(uid) if human else None,
             counts=[h['ally'],h['enemy']] if h else []))
+    my_fav,my_favs=favorites(my_heroes)
+    # 本人单独一行，不进入 rows，避免影响直播源的 5v5 渲染。
+    me_row=dict(side='我',name=me['name'] or me['id'],id=me['id'],
+        hasTag=me['id'] in lib['tags'],tag=lib['tags'].get(me['id'],'无标签'),fav=my_fav,favs=my_favs,
+        hero=hero_attrs.get(me.get('hero') or '',''),
+        ally='本图 · '+rate(my_map),enemy='总计 · '+rate(my_record),counts=[my_map,my_record],
+        party=groups.get(me['id']))
     return dict(title=('历史预览' if preview else '本局阵容')+'   ·   '+title+'   ·   '+me['name'],
                 subtitle=('仅当前账号' if current else '合并目录账号')+'   /   全部模式   /   '+me['id']+
                 ('   /   '+preview['date'][:16]+' 之前' if preview else ''),
                 account=me['id'],before=preview['date'][:16] if preview else '',
                 map=title,player=me['name'],preview=preview is not None,scope=config['scope'],
-                personal=dict(fav=favorites(my_heroes),mapRecord=result(my_map),overall=result(my_record)),
-                rows=rows,seconds=config['seconds'])
+                personal=dict(fav=my_fav,favs=my_favs,mapRecord=result(my_map),overall=result(my_record)),
+                me=me_row,rows=rows,seconds=config['seconds'])
 
 def display_panel(panel):
     # Keep raw team/map keys for filtering and animation selection. Never
@@ -109,17 +150,28 @@ def display_panel(panel):
     def favorites(value):
         return '\n'.join(i18n.EN.get(hero,hero)+sep+n for line in value.split('\n')
                          for hero,sep,n in [line.partition(' × ')])
+    def fav_items(items):
+        return [dict(item,name=i18n.EN.get(item['name'],item['name'])) for item in items]
     rows=[]
     for r in panel['rows']:
         rows.append(dict(r,name=r['name'] if r['id'] else 'AI / No account',
                          tag=r['tag'] if r.get('hasTag') or not r['id'] else 'No tags',
-                         fav=favorites(r['fav']),ally=record(r['ally']),enemy=record(r['enemy'])))
+                         fav=favorites(r['fav']),favs=fav_items(r.get('favs') or []),
+                         ally=record(r['ally']),enemy=record(r['enemy'])))
     p=panel['personal']
-    personal=dict(fav=favorites(p['fav']),mapRecord=record(p['mapRecord']),overall=record(p['overall']))
+    personal=dict(fav=favorites(p['fav']),favs=fav_items(p.get('favs') or []),
+                  mapRecord=record(p['mapRecord']),overall=record(p['overall']))
+    me=None
+    if panel.get('me'):
+        r=panel['me']
+        me=dict(r,fav=favorites(r['fav']),favs=fav_items(r.get('favs') or []),
+                tag=r['tag'] if r.get('hasTag') else 'No tags',
+                ally=r['ally'].replace('本图',i18n.EN.get('本图','Map')),
+                enemy=r['enemy'].replace('总计',i18n.EN.get('总计','Overall')))
     title='Preview' if panel['preview'] else 'Lineup'
     scope='Current account' if panel['scope']=='current' else 'All local accounts'
     suffix='   /   Before '+panel['before'] if panel['before'] else ''
-    return dict(panel,english=True,rows=rows,personal=personal,
+    return dict(panel,english=True,rows=rows,personal=personal,me=me,
                 title='   ·   '.join((title,i18n.EN.get(panel['map'],panel['map']),panel['player'])),
                 subtitle=scope+'   /   All modes   /   '+panel['account']+suffix)
 
@@ -133,10 +185,10 @@ def obs_state(panel):
         remaining=int((panel['shown_at']+panel['seconds']-time.monotonic())*1000)
         if remaining<=0:
             return {'overlay':None}
-    rows=[{field:row[field] for field in ('side','name','fav','ally','enemy')}
+    rows=[{field:row[field] for field in ('side','name','fav','favs','ally','enemy')}
           for row in panel['rows']]
     personal=panel.get('personal',{})
-    own={key:personal.get(key,'—') for key in ('fav','mapRecord','overall')}
+    own={key:personal.get(key,'—') for key in ('fav','favs','mapRecord','overall')}
     return {'opening':panel.get('opening'), 'overlay':{'map':panel['map'],'player':panel['player'],'preview':panel['preview'],
                        'scope':panel['scope'],'personal':own,'rows':rows},'remainingMs':remaining}
 
@@ -197,15 +249,15 @@ class Watcher:
             except subprocess.TimeoutExpired:self.proc.kill()
             self.proc=None
 
-    def show(self,lobby,preview=None,lib=None,replay_intro=False):
+    def show(self,lobby,preview=None,raw=None,lib=None,replay_intro=False):
         if replay_intro or not self.last or self.last[0]!=lobby or bool(self.last[1])!=bool(preview):
             self.opening=str(time.monotonic_ns())
         self.close()
         self.panel=None
-        self.last=(lobby,preview)
+        self.last=(lobby,preview,raw)
         lib=lib or self.library()
         title=self.maps.get(lobby['map'],lobby['map']) or '未知地图'
-        panel=summary(lobby,lib,self.config,title,preview)
+        panel=summary(lobby,lib,self.config,title,preview,parties(raw,lobby['players']))
         panel['shown_at']=time.monotonic()
         panel['opening']=self.opening
         self.panel=panel
@@ -224,7 +276,7 @@ class Watcher:
             if not path.exists():continue
             with path.open('rb') as f:
                 raw=mpyq.MPQArchive(f,listfile=False).read_file('replay.server.battlelobby')
-            self.show(decode(raw),g,lib,replay_intro=True)
+            self.show(decode(raw),g,raw=raw,lib=lib,replay_intro=True)
             return
         raise ValueError('找不到可预览的真人录像')
 
@@ -255,7 +307,7 @@ class Watcher:
         if self.last and self.last[1] is None and self.last[0]==lobby:return
         self.message='正在查询这局的历史战绩'
         self.scan_new()
-        if self.config['enabled']:self.show(lobby)
+        if self.config['enabled']:self.show(lobby,raw=raw)
 
     def run(self):
         while True:

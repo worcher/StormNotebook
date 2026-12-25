@@ -8,6 +8,15 @@
 - 游戏内浮窗与简报共用一个 C# 原生进程。保持小本本运行即可，无需开启直播或保留浏览器页面。
 - 感谢 [@0v0orange](https://github.com/0v0orange) 在 [PR #1](https://github.com/worcher/StormNotebook/pull/1) 中贡献游戏内浮窗，并在 [PR #3](https://github.com/worcher/StormNotebook/pull/3) 中提出复用局势小窗绘制逻辑的建议。
 
+## 本地构建 · 2026-12-23
+
+- 对局浮窗、主界面「局势直播」阵容表和赛后标签编辑器标记组队成员：同组用同色 ★，散人用 ⚪。
+- 对局浮窗新增「当前英雄」列，常用英雄改成头像加出场数。本人单独排在首行，本方视角用高亮显示。
+- 网页端的战绩、英雄榜、玩家列表、对局记录、聊天、OBS 直播源和赛后标签编辑器同步显示英雄头像，缺图时回退为英雄名。
+- 英雄头像素材（assets/heroes，含 micro、leaderboard 两套）随程序和源码包发布，网页保留 favicon。英雄属性映射从 src/resources/hero-attributes.json 读取。
+- 启动脚本支持 .build 内的 Python，并按 3.13 → 3.12 → 3.14 → 任意可用版本自动挑选带 Tk 的解释器。
+- 合并上游 v1.2.4 与 v1.2.5：极简直播样式、阵营视角、版本更新页、游戏内浮窗（Ctrl + F7）与统一原生进程。
+
 ## [v1.2.4](https://github.com/worcher/StormNotebook/releases/tag/v1.2.4) · 2026-12-22
 
 - 局势直播新增 352 × 40 的极简样式。平时只显示一行综合局势，临场发挥突变或终局威胁度明显变化时，短暂显示变化幅度和趋势。默认仍用经典样式，浏览器源地址不变。

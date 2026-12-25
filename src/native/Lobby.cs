@@ -24,7 +24,8 @@ public class Lobby
             build=g.ReplayBuild,seed=g.RandomValue,map=g.MapTitle,
             players=g.StormPlayers.Select(p=>new {
                 id=p.ToonHandle?.ToString()??"",name=p.BattleTagName??p.Name,
-                team=(int)p.Team,owner=p.IsReplayOwner,kind=p.PlayerType.ToString()
+                team=(int)p.Team,owner=p.IsReplayOwner,kind=p.PlayerType.ToString(),
+                hero=p.PlayerHero?.HeroAttributeId??"",party=p.PartyValue
             }).ToArray()
         }));
     }

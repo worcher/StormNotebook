@@ -184,11 +184,26 @@ function team(side,rows){
     name.append(username,account);
     const heroes=row.insertCell();
     heroes.className='heroes';
-    if(player.fav===tr("暂无历史")){
+    const favs=Array.isArray(player.favs)?player.favs:[];
+    if(favs.length){
+      for(const hero of favs){
+        const item=document.createElement('span');
+        item.className='hero';
+        if(hero.slug){
+          const img=new Image();
+          img.src='/heroes/micro/'+encodeURIComponent(hero.slug)+'.png?v=20261221';
+          img.alt=hero.name;
+          img.title=hero.name;
+          item.append(img);
+        }else item.append(element('b',hero.name));
+        item.append(element('small','×'+hero.count));
+        heroes.append(item);
+      }
+    }else if(player.fav&&player.fav!=='—'&&player.fav!==tr("暂无历史")){
+      for(const hero of player.fav.split('\n'))heroes.append(element('div',hero));
+    }else{
       heroes.classList.add('empty');
       heroes.textContent='—';
-    }else{
-      for(const hero of player.fav.split('\n'))heroes.append(element('div',hero));
     }
     if(player.self){
       row.append(statCell(player.mapRecord,tr("本图")),statCell(player.overall,tr("总计")));

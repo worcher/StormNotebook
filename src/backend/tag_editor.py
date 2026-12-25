@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 import reader
 import i18n
+from project_paths import RESOURCES
 
 LANG = i18n.language()
 def tr(text):return i18n.translate(text,LANG)
@@ -14,6 +15,9 @@ class Editor:
     def __init__(self,root,g,me):
         self.root=root
         self.items={}
+        self.photos={}
+        try:self.heroSlugs=json.loads((RESOURCES/'hero-portraits.json').read_text(encoding='utf8'))
+        except (OSError,ValueError):self.heroSlugs={}
         with closing(reader.db()) as db:
             self.original=dict(db.execute("SELECT id,value FROM tags"))
         roster=sorted([p for p in g['players'] if p[0] and p[0]!=me[0]],key=lambda p:p[3]!=me[3])
@@ -62,16 +66,38 @@ class Editor:
             y=row.winfo_y()
             if y<canvas.canvasy(0) or y+row.winfo_height()>canvas.canvasy(canvas.winfo_height()):
                 canvas.yview_moveto(y/max(1,body.winfo_height()))
-        for uid,n,hero,team,*_ in roster:
+        # 组队标记与赛前浮窗一致：★ 为组队成员，⚪ 为散人，同组同色。
+        palette=('#e83ea8','#0f9fd0','#c99a00','#2fae3f','#7b4fd8')
+        def member(row,group):
+            if group is None:return
+            tk.Label(row,text='★' if group else '⚪',bg='white',
+                     fg=palette[(group-1)%len(palette)] if group else '#98a4b8',
+                     font=('Segoe UI Symbol',-s(13 if group else 10),'bold')).place(x=s(42),y=s(11))
+        for p in roster:
+            uid,n,hero,team=p[:4]
+            group=p[5] if len(p)>5 else None
             ally=team==me[3]
             row=tk.Frame(body,bg='white',height=s(46)-1)
             row.pack(fill='x',pady=(0,1))
             color='#087b68' if ally else '#be385a'
             tk.Frame(row,bg=color).place(x=0,y=0,width=s(3),relheight=1)
             label(row,tr('队友') if ally else ('Foe' if LANG=='en' else '对手'),14,color,True).place(x=s(9),y=s(11))
+            member(row,group)
             label(row,n,14,bold=True).place(x=s(59),y=s(2),width=s(211))
             label(row,uid,11,'#63708a').place(x=s(59),y=s(24))
-            label(row,tr(hero),12 if LANG=='en' else 14).place(x=s(277),y=s(11),width=s(123))
+            photo=None
+            slug=self.heroSlugs.get(hero,'')
+            path=reader.BASE/'assets/heroes/leaderboard'/(slug+'.png')
+            if slug and path.is_file():
+                try:
+                    photo=tk.PhotoImage(master=root,file=str(path))
+                    factor=max(1,round(photo.width()/(56*scale)))
+                    if factor>1:photo=photo.subsample(factor,factor)
+                    self.photos[uid]=photo
+                except tk.TclError:
+                    photo=None
+            if photo:tk.Label(row,image=photo,bg='white',bd=0).place(x=s(277),y=s(9))
+            else:label(row,tr(hero),12 if LANG=='en' else 14).place(x=s(277),y=s(11),width=s(123))
             var=tk.StringVar(value=self.original.get(uid,''))
             entry=tk.Entry(row,textvariable=var,font=font(14),relief='flat',highlightthickness=1,
                            highlightbackground='#cdd4e6',highlightcolor='#5948c9',exportselection=False)

@@ -15,8 +15,6 @@ if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', VERSION):
 OUT = ROOT / 'release' / ('v' + VERSION)
 ENGINE = ROOT / '.build/python'
 BRIDGE = 'vendor/HeroesDecode/tools/net10.0/any'
-# Old updaters validate these program-relative paths before activating an update.
-# Only the source ZIP mirrors the repository directory structure.
 BACKEND = """
     app.py reader.py migration.py live.py chat.py postgame.py choose_folder.py tag_editor.py
     updater.py launcher.py i18n.py project_paths.py
@@ -29,7 +27,7 @@ BACKEND += ['situation/'+n for n in '''
 BACKEND += ['situation/core/'+n for n in '''
     __init__.py balance.py beacons.py camps.py columns.py defences.py details.py engine.py events.py features.py fields.py forecast.py geometry.py gridops.py guards.py journal.py lanes.py ledger.py levels.py lifetime.py maps.py matrix.py objectives.py opportunities.py opportunity_time.py performance.py position.py predict.py pricing.py recent.py resources.py rounding.py scores.py spawns.py special.py stages.py state.py team.py timers.py tracker.py values.py weights.py
 '''.split()]
-WEB = 'index.html app.js style.css i18n.js'.split()
+WEB = 'index.html app.js style.css i18n.js favicon.ico'.split()
 WEB += ['situation/'+n for n in 'analysis.html analysis.js overlay.html overlay.js widget.html widget.js poll.js strip.js'.split()]
 OBS = 'obs.html obs.js obs-scenes.js obs-tracks.js obs.css'.split()
 PROGRAM = {
@@ -37,10 +35,11 @@ PROGRAM = {
     **{n: 'src/backend/'+n for n in BACKEND},
     **{n: 'src/web/'+n for n in WEB},
     **{n: 'src/web/obs/'+n for n in OBS},
-    **{n: 'src/resources/'+n for n in ('heroes.json', 'en.json', 'releases.json')},
+    **{n: 'src/resources/'+n for n in ('heroes.json', 'en.json', 'releases.json', 'hero-portraits.json', 'hero-attributes.json')},
 }
 NOTICES = ['licenses/' + name + '.txt' for name in (
-    'numpy', 'LightGBM', 'heroprotocol', 'six', 'mpyq', 'HeroesDecode', 'Heroes.MpqTool', 'Heroes.StormReplayParser')]
+    'numpy', 'LightGBM', 'heroprotocol', 'six', 'mpyq', 'HeroesDecode', 'Heroes.MpqTool', 'Heroes.StormReplayParser',
+    'heroes-images')]
 COMMON = ['LICENSE', 'THIRD_PARTY.md', 'CHANGELOG.md', '启动风暴小本本.cmd', 'Start Storm Notebook.cmd', 'docs/使用指南.md', 'docs/User-Guide.md', *NOTICES]
 # Only reviewed captures made with fictional data can enter the source archive.
 PREVIEWS = {
@@ -56,7 +55,7 @@ SOURCE = COMMON + list(PROGRAM.values()) + list(PREVIEWS) + """
     src/native/Chat.cs src/native/Lobby.cs src/native/Overlay.cs src/native/ScoreHud.cs src/native/Bridge.csproj
     tools/build_obs_tracks.py tools/build.ps1 tools/release.py tools/python.ps1 tools/extract_msi.py
     tests/smoke.py tests/test_i18n.py tests/test_migration.py tests/test_updates.py
-    tests/test_situation.py tests/test_brief.py tests/test_hud.py tests/test_layout.py
+    tests/test_situation.py tests/test_brief.py tests/test_hud.py tests/test_layout.py tests/test_assets.py
 """.split()
 START = f"""风暴小本本  v{VERSION}  |  Windows x64
 
@@ -141,6 +140,10 @@ def migration_note(doc):
     return guide_text('# 风暴小本本 · ' + heading[3:] + body.split('\n## ', 1)[0].rstrip() + '\n')
 
 
+def hero_assets():
+    return {p.relative_to(ROOT).as_posix(): p for p in (ROOT / 'assets/heroes').rglob('*.png')}
+
+
 def windows(deps=None):
     result = files(COMMON)
     result['先看这里.txt'] = START.encode('utf-8-sig')
@@ -154,6 +157,7 @@ def windows(deps=None):
     result['手动更新与数据迁移.txt'] = migration_note(doc)
     app = {name: ROOT / path for name, path in PROGRAM.items()}
     app.update(dependencies() if deps is None else deps)
+    app.update(hero_assets())
     app['Overlay.exe'] = app.pop('vendor/Overlay.exe')
     app['portable.flag'] = b'StormNotebook'
     result.update({'program/'+name: file for name,file in app.items()})
@@ -285,7 +289,7 @@ if __name__=='__main__':
     OUT.mkdir(parents=True,exist_ok=True)
     deps=dependencies()
     portable=windows(deps)
-    archives=[archive('source',source(deps)),archive('windows-x64',portable)]
+    archives=[archive('source',{**source(deps),**hero_assets()}),archive('windows-x64',portable)]
     (OUT/'SHA256SUMS.txt').write_text(''.join(
         hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in archives),encoding='ascii')
     (OUT/'User-Guide.md').write_bytes((ROOT/'docs/User-Guide.md').read_bytes())

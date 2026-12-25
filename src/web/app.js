@@ -26,6 +26,24 @@ async function req(path,body){
  return value
 }
 const name=id=>names.get(id)?.label||id
+const heroVer='?v=20261221'
+const heroSlug=hero=>(lib?.heroPortraits||{})[hero]||''
+function heroIcon(hero,variant){
+ const slug=heroSlug(hero)
+ if(!slug)return E(hero||'—')
+ return '<img class="heroImg '+variant+'" src="/heroes/'+variant+'/'+slug+'.png'+heroVer+'" alt="'+E(hero)+'" title="'+E(hero)+'" loading="lazy">'
+}
+function leaderboardSlug(slug){return slug==='d2amazonf'?'amazon':slug==='nexus2'?'nexushunter':slug}
+function heroFavs(favs,fallback){
+ if(!favs?.length)return E(fallback||'—').replace('\n','<br>')
+ return '<span class="favHeroes">'+favs.map(f=>(f.slug?
+  '<img class="heroImg square" src="/heroes/micro/'+f.slug+'.png'+heroVer+'" alt="" loading="lazy">':
+  heroIcon(f.name,'leaderboard'))+'<small>×'+f.count+'</small>').join('')+'</span>'
+}
+function heroTarget(slug){
+ if(!slug)return '<span class="muted">—</span>'
+ return '<img class="heroImg wide" src="/heroes/leaderboard/'+leaderboardSlug(slug)+'.png'+heroVer+'" alt="当前英雄" loading="lazy">'
+}
 const link=(id,label)=>'<button class="link" data-player="'+E(id)+'">'+E(label||name(id))+'</button>'
 const tag=id=>(lib.tags[id]||'').split(/[,，\n]/).map(t=>t.trim()).filter(Boolean).map(t=>'<span class="pill" title="'+E(t)+'">'+E(t)+'</span>').join('')
 // Restore the active page and filters across a language change.
@@ -234,13 +252,14 @@ function aggregate(rows,field){
 }
 function board(id,rows,field,title,size=10){
  const m=aggregate(rows,field),party=field==='party'
+ $(id).classList.toggle('heroBoard',field==='hero')
  $(id).innerHTML='<div class="head"><h2>'+title+("</h2><select aria-label=\""+tr("排序")+"\" id=\"")+id+'Sort">'+opt('n',tr("按场次"))+opt('w',tr("按胜率"))+opt('l',tr("按败场"))+'</select></div><div id="'+id+'List"></div>'
  let sel=$(id+'Sort');sel.value=sorts[id]||'n'
  function show(){
   let by=sorts[id]=sel.value
   let list=[...m].sort((a,b)=>(by==='w'?ratio(b[1])-ratio(a[1]):b[1][by]-a[1][by])||b[1].n-a[1].n||a[0].localeCompare(b[0]))
   paged(id+'List',list,[party?tr("组队玩家"):field==='hero'?tr("英雄"):tr("地图"),party?tr("组队次数"):tr("场次"),tr("占比"),tr("胜 / 负"),tr("胜率")],([key,s])=>[
-   party?link(key)+'<br><small>'+E(key)+'</small>':E(key||tr("未知")),F(s.n),pct(s.n,rows.length)+'<span class="track"><i style="width:'+pct(s.n,rows.length)+'"></i></span>',s.w+' / '+s.l,winrate(s)],size)
+   party?link(key)+'<br><small>'+E(key)+'</small>':field==='hero'?heroIcon(key,'leaderboard'):E(key||tr("未知")),F(s.n),pct(s.n,rows.length)+'<span class="track"><i style="width:'+pct(s.n,rows.length)+'"></i></span>',s.w+' / '+s.l,winrate(s)],size)
  }
  sel.onchange=()=>{pg[id+'List']=1;show()};show()
 }
@@ -668,8 +687,8 @@ async function liveView(){
    if(old!==now){
     old=now
     $('showLive').disabled=!p
-    $('livePanel').innerHTML=!p?("<div class=\"empty\">"+tr("等待新对局，也可以用最近一局测试浮窗。")+"</div>"):'<div class="head"><h2>'+E(p.title)+'</h2><small>'+E(p.subtitle)+'</small></div>'+table([tr("阵营"),tr("战网昵称"),tr("标签"),tr("常用英雄"),tr("同队 · 我的胜率"),tr("对阵 · 我的胜率")],p.rows.map(r=>[
-     '<b class="'+(r.side==='队友'?'win':'loss')+'">'+tr(r.side)+'</b>',E(r.name)+'<br><small>'+E(r.id)+'</small>','<div class="path" style="max-width:240px">'+E(r.tag)+'</div>',E(r.fav).replace('\n','<br>'),E(r.ally),E(r.enemy)]))
+    $('livePanel').innerHTML=!p?("<div class=\"empty\">"+tr("等待新对局，也可以用最近一局测试浮窗。")+"</div>"):'<div class="head"><h2>'+E(p.title)+'</h2><small>'+E(p.subtitle)+'</small></div>'+table([tr("阵营"),tr("战网昵称"),tr("标签"),tr("当前英雄"),tr("常用英雄"),tr("同队 · 我的胜率"),tr("对阵 · 我的胜率")],(p.me?[p.me,...p.rows]:p.rows).map(r=>[
+     '<div style="display:flex;align-items:center;gap:6px"><b class="'+(r.side==='我'?'me':r.side==='队友'?'win':'loss')+'" style="min-width:2.7em">'+tr(r.side)+'</b>'+(r.party==null?'':'<span style="display:inline-block;width:16px;text-align:center;font-size:'+(r.party>0?16:12)+'px;line-height:1;color:'+(r.party>0?["#ff6ec7","#5fd4ff","#ffd93d","#7dff8a","#c08bff"][(r.party-1)%5]:'#97a6bf')+'" title="'+(r.party>0?tr("组")+' '+r.party:tr("散人"))+'">'+(r.party>0?'★':'⚪')+'</span>')+'</div>',E(r.name)+'<br><small>'+E(r.id)+'</small>','<div class="path" style="max-width:240px">'+E(r.tag)+'</div>',heroTarget(r.hero),heroFavs(r.favs,r.fav),E(r.ally),E(r.enemy)]))
    }
   }catch(e){target.textContent=tr("请关闭旧版运行窗口，重新启动小本本。")}
   setTimeout(update,1000)
@@ -703,7 +722,7 @@ function fillRoster(){
  paged('roster',rows,[tr("玩家 / 标签"),tr("最常用英雄"),tr("出场 / 玩家胜率"),tr("同队 / 胜率"),tr("对阵 / 我的胜率"),tr("对阵 / 玩家胜率")],a=>{
   let fav=[...a.heroes].sort((x,y)=>y[1].n-x[1].n),[h,s]=fav[0],ties=fav.filter(x=>x[1].n===s.n).length
   const pair=s=>s.n?games(s.n)+"　"+winrate(s):'—'
-  return [link(a.id)+(owners.has(a.id)?(" <span class=\"pill\">"+tr("目录账号")+"</span>"):'')+'<br><small>'+E(a.id)+'</small><div class="tagline">'+tag(a.id)+'</div>',E(h)+(ties>1?tr.en?' + '+(ties-1):(" "+tr("等")+" ")+ties+(" "+tr("位")):'')+'<br><small>'+games(s.n)+" · "+pct(s.n,a.s.n)+'</small>',pair(a.s),pair(a.ally),pair({n:a.enemy.n,w:a.enemy.l,l:a.enemy.w}),winrate(a.enemy)]
+  return [link(a.id)+(owners.has(a.id)?(" <span class=\"pill\">"+tr("目录账号")+"</span>"):'')+'<br><small>'+E(a.id)+'</small><div class="tagline">'+tag(a.id)+'</div>',heroIcon(h,'leaderboard')+(ties>1?tr.en?' + '+(ties-1):(" "+tr("等")+" ")+ties+(" "+tr("位")):'')+'<br><small>'+games(s.n)+" · "+pct(s.n,a.s.n)+'</small>',pair(a.s),pair(a.ally),pair({n:a.enemy.n,w:a.enemy.l,l:a.enemy.w}),winrate(a.enemy)]
  })
 }
 
@@ -711,7 +730,7 @@ const result=(g,p)=>!p?tr("未参战 / 视角不明"):!g.valid?tr("胜负未知"
 const relation=(g,p)=>!g.me?tr("无视角"):p===g.me?tr("本人"):p[3]===g.me[3]?tr("队友"):tr("对手")
 function matches(id,rows,personal){
  paged(id,rows,[tr("录像时间 · 北京"),tr("地图"),tr("模式"),personal?tr("与我关系"):tr("我的账号"),tr("英雄"),personal?tr("玩家结果"):tr("我的结果"),tr("对局详情")],([g,p])=>[
- E(g.date.slice(0,16)),E(g.map),E(g.mode),personal?relation(g,p):E(p?.[1]||'—'),E(p?.[2]||'—'),result(g,p),'<button class="link" data-game="'+g.id+("\">"+tr("查看 ›")+"</button>")],personal?10:30)
+ E(g.date.slice(0,16)),E(g.map),E(g.mode),personal?relation(g,p):E(p?.[1]||'—'),p?.[2]?heroIcon(p[2],'leaderboard'):'—',result(g,p),'<button class="link" data-game="'+g.id+("\">"+tr("查看 ›")+"</button>")],personal?10:30)
 }
 function historyView(){
  $('main').innerHTML=("<div class=\"tools\"><input id=\"gamequery\" placeholder=\""+tr("搜索日期、玩家、标签或英雄")+"\"><select id=\"outcome\">")+[tr("全部对局"),tr("我赢了"),tr("我输了"),tr("胜负未知"),tr("无本人视角")].map((x,i)=>opt(i,x)).join('')+'</select></div><article id="history"></article>'
@@ -857,7 +876,7 @@ function gameView(g){
  '<div class="gameBody"><div class="lineup">'+teams.map((team,i)=>{
   let ps=g.players.filter(p=>p[3]===team)
   return '<article class="pad"><h3><span class="teamColor side'+i+'">'+side(team)+'</span>　'+result(g,ps[0])+'</h3>'+table([tr("当时的昵称"),tr("英雄"),tr("关系"),tr("本局组队"),tr("标签")],ps.map(p=>[
-   p[0]?link(p[0],p[1]):E(p[1])+tr("（电脑）"),E(p[2]),relation(g,p),!p[0]?'—':p[5]==null?tr("未知"):p[5]>0?(tr("组")+" ")+p[5]:'—',tag(p[0])]))+'</article>'
+   p[0]?link(p[0],p[1]):E(p[1])+tr("（电脑）"),heroIcon(p[2],'leaderboard'),relation(g,p),!p[0]?'—':p[5]==null?tr("未知"):p[5]>0?(tr("组")+" ")+p[5]:'—',tag(p[0])]))+'</article>'
  }).join('')+("</div><article id=\"chatPanel\" aria-label=\""+tr("聊天记录")+"\"></article></div>")+
  '<p class="note">'+g.sources.map(r=>E(r[1])).join('<br>')+'</p>'
  const actions=document.createElement('div')
@@ -898,7 +917,7 @@ async function showChat(g,teams,side,panel){
   const text=E(m.text),who=p?link(p[0],nick):E(nick)
   const html='<li class="side'+teams.indexOf(team)+'"><div class="chatMeta">'+
    ("<time title=\""+tr("录像时间")+"\">")+chatTime(m.loop)+'</time><b class="teamColor">'+side(team)+'</b>'+
-   '<span class="chatNick">'+who+'</span><small>'+E(hero)+'</small></div>'+
+   '<span class="chatNick">'+who+'</span><small>'+(hero?heroIcon(hero,'micro'):'')+'</small></div>'+
    '<div class="chatText" dir="auto">'+(channel?'<span class="pill">'+channel+'</span> ':'')+text+'</div></li>'
   return {team,html,search:[nick,hero,m.text].join('\n').toLowerCase()}
  })

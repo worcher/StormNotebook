@@ -111,12 +111,40 @@ class LanguageTests(unittest.TestCase):
         self.assertIn('Haunted Mines',translated['title'])
         public = live.obs_state(translated)['overlay']
         self.assertEqual(public['map'],'鬼灵矿')
-        self.assertEqual(set(public['rows'][0]),{'side','name','fav','ally','enemy'})
+        self.assertEqual(set(public['rows'][0]),{'side','name','fav','favs','ally','enemy'})
         for private in (*ids,'无标签','private-path'):
             self.assertNotIn(private,reader.dump(public))
         i18n.save('zh-CN')
         self.assertIs(live.display_panel(panel),panel)
         self.assertIn('阿巴瑟',panel['rows'][0]['fav'])
+
+    def test_obs_self_row_keeps_avatars_and_tags(self):
+        ids = ['1'+'-Hero-1-'+str(n) for n in (1,2)]
+        people = [dict(id=uid,team=i,kind='Human',name='地图',owner=i==0) for i,uid in enumerate(ids)]
+        game = dict(id='fixture',sources=[[ids[0],'private-path']],valid=True,date='2026',map='鬼灵矿',
+                    players=[[uid,'地图','阿巴瑟',i,i+1] for i,uid in enumerate(ids)])
+        library = dict(games=[game],tags={},heroPortraits={'阿巴瑟':'abathur'})
+        lobby = dict(players=people,build=1,seed=1)
+        avatars = [dict(name='Abathur',slug='abathur',count=1)]
+        i18n.save('en')
+        try:
+            panel = live.summary(lobby,library,dict(live.DEFAULT,seconds=0),'鬼灵矿')
+            translated = live.display_panel(panel)
+            self.assertEqual(translated['rows'][0]['favs'],avatars)
+            self.assertEqual(translated['personal']['favs'],avatars)
+            self.assertEqual(translated['me']['favs'],avatars)
+            self.assertEqual(translated['me']['tag'],'No tags')
+            overlay = live.obs_state(translated)['overlay']
+            self.assertEqual(overlay['personal']['favs'],avatars)
+            self.assertNotIn('无标签',reader.dump(overlay))
+            # 用户自定义标签原样保留，只有未标注时才换成英文默认文案。
+            tagged = live.summary(lobby,dict(library,tags={ids[0]:'开团果断'}),
+                                  dict(live.DEFAULT,seconds=0),'鬼灵矿')
+            self.assertEqual(live.display_panel(tagged)['me']['tag'],'开团果断')
+        finally:
+            i18n.save('zh-CN')
+        self.assertEqual(live.summary(lobby,dict(library,tags={ids[0]:'开团果断'}),
+                                      dict(live.DEFAULT,seconds=0),'鬼灵矿')['me']['tag'],'开团果断')
 
     def test_brief_preserves_score(self):
         original = brief.example(5)

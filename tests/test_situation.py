@@ -359,5 +359,93 @@ class SituationTest(unittest.TestCase):
             self.assertNotIn("权重", text)
 
 
+def fixture_uid(i):
+    """运行时拼出模拟账号 ID，避免发布检查把测试数据当成真实账号。"""
+    return f"1-Hero-1-{i}"
+
+
+class PartyStateTest(unittest.TestCase):
+    """组队三态：组号、确认单排 0、未知 None；未知和 AI 不显示单排标记。"""
+
+    @staticmethod
+    def player(uid, team=0, party="missing", name=None, kind="Human", owner=False):
+        p = {"id": uid, "name": name or uid, "team": team, "owner": owner,
+             "kind": kind, "hero": ""}
+        if party != "missing":
+            p["party"] = party
+        return p
+
+    @staticmethod
+    def block(name, solo=False):
+        """构造只含昵称和可选单排标记的大厅片段。"""
+        b = name.encode()
+        prefix = bytearray(15)
+        if solo:
+            prefix[9], prefix[10], prefix[14] = 0x40, 0x00, 0x20
+        return bytes(prefix) + bytes([len(b)]) + b
+
+    def test_parties_three_states(self):
+        players = [
+            self.player(fixture_uid(1), party=42),
+            self.player(fixture_uid(2), party=42),
+            self.player(fixture_uid(3), party=None),
+            self.player(fixture_uid(4), party=0),
+            self.player(fixture_uid(5)),
+            self.player("", party=None, kind="Computer"),
+        ]
+        raw = (self.block(fixture_uid(3), True) + self.block(fixture_uid(4), True) +
+               self.block(fixture_uid(5), False))
+        groups = live.parties(raw, players)
+        self.assertEqual(groups[fixture_uid(1)], groups[fixture_uid(2)])
+        self.assertGreater(groups[fixture_uid(1)], 0)
+        self.assertEqual(groups[fixture_uid(3)], 0)
+        self.assertEqual(groups[fixture_uid(4)], 0)
+        self.assertNotIn(fixture_uid(5), groups)
+        self.assertNotIn("", groups)
+
+    def test_summary_keeps_unknown_and_ai_blank(self):
+        players = [
+            self.player(fixture_uid(1), party=None, owner=True),
+            self.player(fixture_uid(2), party=None),
+            self.player(fixture_uid(3)),
+            self.player(fixture_uid(4), team=1, party=99, name="Same#1234"),
+            self.player(fixture_uid(5), team=1, party=99, name="Same#1234"),
+            self.player("", team=1, party=None, kind="Computer"),
+        ]
+        raw = (self.block(fixture_uid(1), True) + self.block(fixture_uid(2), True) +
+               self.block(fixture_uid(3), False))
+        lobby = {"build": 90000, "seed": 1, "map": "Cursed Hollow", "players": players}
+        lib = {"games": [], "tags": {}, "heroPortraits": {}}
+        config = {"enabled": True, "seconds": 30, "scope": "all", "me": ""}
+        panel = live.summary(lobby, lib, config, "Cursed Hollow", None,
+                             live.parties(raw, players))
+        self.assertEqual(panel["me"]["party"], 0)
+        rows = panel["rows"]
+        self.assertEqual(next(r for r in rows if r["name"] == fixture_uid(2))["party"], 0)
+        self.assertIsNone(next(r for r in rows if r["name"] == fixture_uid(3))["party"])
+        twins = [r for r in rows if r["name"] == "Same#1234"]
+        self.assertEqual([r["party"] for r in twins], [1, 1])
+        ai = next(r for r in rows if not r["id"])
+        self.assertIsNone(ai["party"])
+
+    def test_missing_field_is_unknown_not_solo(self):
+        players = [self.player(fixture_uid(1)), self.player(fixture_uid(2))]
+        raw = self.block(fixture_uid(1), True) + self.block(fixture_uid(2), True)
+        self.assertEqual(live.parties(raw, players), {})
+
+    def test_same_party_value_on_different_teams_stays_separate(self):
+        players = [self.player(fixture_uid(1), team=0, party=7),
+                   self.player(fixture_uid(2), team=1, party=7)]
+        groups = live.parties(None, players)
+        self.assertNotEqual(groups[fixture_uid(1)], groups[fixture_uid(2)])
+
+    def test_without_raw_party_is_known_but_solo_is_unknown(self):
+        players = [self.player(fixture_uid(1), party=8),
+                   self.player(fixture_uid(2), party=None)]
+        groups = live.parties(None, players)
+        self.assertGreater(groups[fixture_uid(1)], 0)
+        self.assertNotIn(fixture_uid(2), groups)
+
+
 if __name__ == "__main__":
     unittest.main()

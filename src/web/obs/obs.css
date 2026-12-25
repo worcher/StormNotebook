@@ -143,6 +143,10 @@ td .suffix { margin-top: 3px; color: #afbdd2; font-size: 14px; font-weight: 500;
   vertical-align: 1px;
 }
 .heroes { color: #e4eaf8; font-size: 16px; line-height: 1.6; }
+.heroes .hero { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; margin-right: 12px; }
+.heroes .hero img { width: 32px; height: 32px; border-radius: 4px; filter: drop-shadow(0 1px 3px #000a); }
+.heroes .hero small { color: #bfcde3; font-size: 13px; }
+.heroes .hero b { font-size: 15px; }
 td strong, td small { display: block; text-align: center; }
 td strong { font: 700 23px/1.15 Bahnschrift, "Segoe UI", sans-serif; }
 td small { font-size: 14px; color: #bfcde3; margin-top: 3px; }

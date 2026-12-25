@@ -92,7 +92,8 @@ def check():
         reader.set_replay_folder(str(original))
         with contextlib.closing(reader.db()) as connection:
             assert reader.configured(connection)
-            assert reader.replay_folder(connection) == original
+            # set_replay_folder stores the resolved path, so compare canonically.
+            assert reader.replay_folder(connection) == original.resolve()
             assert connection.execute('SELECT count(*) FROM tags').fetchone()[0] == 0
         reader.scan()
         assert reader.status['total'] == 0 and not reader.status['error']
@@ -104,7 +105,7 @@ def check():
         private = 'private-example'
         panel = dict(map='花村寺', player='Demo', preview=True, scope='all', seconds=0,
                      rows=[dict(side='队友', name='Player', tag=private, id=private,
-                                ally='—', enemy='—', fav='—')])
+                                ally='—', enemy='—', fav='—', favs=[])])
         assert private not in reader.dump(live.obs_state(panel))
     print('OK: setup, database, chat and OBS privacy')
 

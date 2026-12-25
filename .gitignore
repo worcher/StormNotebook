@@ -31,13 +31,21 @@
 !/src/resources/
 !/src/resources/en.json
 !/src/resources/heroes.json
+!/src/resources/hero-portraits.json
+!/src/resources/hero-attributes.json
 !/src/resources/releases.json
 !/src/web/
+!/src/web/favicon.ico
 !/src/web/obs/
 !/src/web/situation/
 !/src/web/**/*.html
 !/src/web/**/*.js
 !/src/web/**/*.css
+
+# Hero portrait artwork shipped with the released package.
+!/assets/
+!/assets/heroes/
+!/assets/heroes/**
 
 # Tests and public tools only. Local diagnostics stay private.
 !/tests/
@@ -54,6 +62,9 @@
 !/docs/
 !/docs/使用指南.md
 !/docs/User-Guide.md
+!/docs/业务需求文档.md
+!/docs/功能架构文档.md
+!/docs/术语表.md
 !/docs/pregame.jpg
 !/docs/broadcast.jpg
 !/docs/brief.png
